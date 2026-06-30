@@ -1,0 +1,14 @@
+[Unit]
+Description=ApexAlgo NAS ORB Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root
+ExecStart=/usr/bin/python3 /root/orb_bot.py /root/config_nas.json
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

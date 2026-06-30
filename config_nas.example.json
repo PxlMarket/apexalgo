@@ -1,0 +1,31 @@
+﻿{
+  "bot_name": "NAS ORB",
+  "instrument": "NAS100_USD",
+  "strategy_id": "nas-orb",
+
+  "oanda_token": "YOUR_OANDA_TOKEN_HERE",
+  "oanda_account_id": "101-004-XXXXXXXX-001",
+  "oanda_practice": true,
+  "account_currency": "GBP",
+  "currency_symbol": "Â£",
+
+  "target_r": 10,
+  "risk_per_trade": 0.0075,
+  "min_units": 1,
+  "max_units": 100,
+  "min_or_fraction": 0.0010,
+  "margin_safety_fraction": 0.5,
+
+  "or_hour": 9,
+  "or_minute": 30,
+  "ny_close_hour": 15,
+  "ny_close_minute": 55,
+
+  "max_daily_loss_pct": 0.04,
+  "max_drawdown_pct": 0.35,
+  "baseline_equity": 10000.0,
+
+  "discord_webhook_url": "PASTE_NAS_DISCORD_WEBHOOK_URL_HERE",
+
+  "poll_seconds": 20
+}

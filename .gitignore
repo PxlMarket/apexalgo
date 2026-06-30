@@ -1,0 +1,30 @@
+﻿# Secrets - never commit
+config_nas.json
+config_spx.json
+APEXALGO_BOT_REFERENCE.md
+*.token
+
+# Runtime data (not source)
+state_*.json
+tradelog_*.csv
+*.log
+dashboard_data.json
+dashboard_trades.json
+
+# Other projects / junk
+repomix-output.xml
+ipo-dashboard.jsx
+
+# Python
+__pycache__/
+*.pyc
+
+# Credential keys - NEVER commit
+auto-backtester-*.json
+*service_account*.json
+*-*.json
+
+# Credential keys - NEVER commit
+auto-backtester-491822-6c08621e1c7b.json
+auto-backtester-491822-b556e83bf0cf.json
+*.pine

@@ -796,8 +796,25 @@ class ORBBot:
 
         risk_ccy = equity * RISK_PER_TRADE          # in GBP
         risk_usd = risk_ccy / gbp_per_usd           # convert GBP risk to USD price terms
-        units = int(risk_usd / rpu)
-        units = max(MIN_UNITS, min(units, MAX_UNITS))
+        raw_units = int(risk_usd / rpu)
+
+        # CRITICAL: if the risk-based size rounds below 1 unit, the stop is so wide
+        # that even a single unit would blow well past the risk budget. The backtest
+        # SKIPS these trades (it requires units >= 1). The live bot must do the same,
+        # otherwise MIN_UNITS forces an oversized position -- this caused the worst
+        # losses (e.g. a 877-point stop risking ~8x the intended amount).
+        if raw_units < 1:
+            stop_pts = rpu
+            log.info(f"Skip entry: stop too wide ({stop_pts:.1f} pts) -- 1 unit would "
+                     f"exceed the {RISK_PER_TRADE*100:.2f}% risk budget. Backtest skips these.")
+            Notifier.embed(title="NO TRADE - STOP TOO WIDE",
+                           description=f"Opening range / entry gives a {stop_pts:.0f}-point stop. "
+                                       "A single unit would exceed the risk budget, so the trade "
+                                       "is skipped (matches backtest behaviour).",
+                           color=0x95A5A6)
+            return    # traded_today already committed in check(); no loop
+
+        units = min(raw_units, MAX_UNITS)
 
         # --- margin safety cap ---
         # Never size a position whose required margin exceeds a safe fraction of
@@ -814,8 +831,8 @@ class ORBBot:
                     log.info(f"Margin cap: {units} -> {max_affordable} units "
                              f"(avail margin {info['margin_available']:.2f})")
                     units = max_affordable
-        if units < MIN_UNITS:
-            log.info(f"Skip entry: cannot afford even {MIN_UNITS} unit(s) within margin safety.")
+        if units < 1:
+            log.info("Skip entry: cannot afford even 1 unit within margin safety.")
             Notifier.embed(title="NO TRADE - INSUFFICIENT MARGIN",
                            description="Position size below minimum after margin safety cap.",
                            color=0x95A5A6)
@@ -936,7 +953,12 @@ class ORBBot:
                     self._disconnect_alerted = False
 
                 now_utc = datetime.now(timezone.utc)
-                today   = now_utc.strftime("%Y-%m-%d")
+                # Use NEW YORK date for the day boundary, matching the opening-range
+                # logic. Using UTC here caused a duplicate entry: at 00:00 UTC the day
+                # rolled over and reset traded_today, but in NY it was still the same
+                # session (8pm), so the prior session's entry candle re-fired.
+                now_ny_for_day = now_utc.astimezone(NY_TZ)
+                today   = now_ny_for_day.strftime("%Y-%m-%d")
 
                 # new day rollover
                 if self.risk.last_date != today:

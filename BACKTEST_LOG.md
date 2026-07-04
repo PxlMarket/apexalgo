@@ -19,14 +19,16 @@ used to check robustness, never to pick the best-looking variant.
 
 | # | Date | Batch | Instruments | Tested | Survivors | Notebook (with saved results) |
 |---|------|-------|-------------|--------|-----------|-------------------------------|
-| 1 | Jun 2026 | Original strategy suite (index/FX/gold ORB, mean-reversion, trend) | XAU, NAS, SPX, EUR | 13 | 2: `nas_orb`, `spx_orb` | casper_backtest_engine.ipynb |
-| 2 | Jun 2026 | Second suite (IBS, gaps, time-series momentum, seasonality) | NAS, SPX, XAU, EUR | 12 | 0 | (batch 2 notebook) |
+| 1 | Jun 2026 | Original strategy suite (index/FX/gold ORB, mean-reversion, trend) | XAU, NAS, SPX, EUR | 13 | 2: `nas_orb`, `spx_orb` | apexalgo_strategy_suite.ipynb |
+| 2 | Jun 2026 | Second suite (IBS, gaps, time-series momentum, seasonality) | NAS, SPX, XAU, EUR | 12 | 0 | apexalgo_strategy_suite_v2.ipynb |
 | 3 | Jun 2026 | IBS / TSMOM on deep 2015+ history | SPX, NAS, others | 10 | 0 | ibs_tsmom_deep_retest.ipynb |
 | 4 | Jun 2026 | "Trade With Pat" commercial model (box breakout, retest, supply/demand, EMA, low-RR) | NAS, SPX | 12 | 0 | twp_orb_variations.ipynb |
 | 5 | Jun 2026 | Regime-aware custom (dollar>gold lead-lag, vol-fade, turn-of-month, gap-continuation, vol-scaled ORB) | XAU, NAS, SPX, EUR | 9 | 0 | apexalgo_custom_strategies.ipynb |
 | 6 | Jun 2026 | Momentum, multi-instrument (London ORB, prior-day break, acceleration, pullback-in-trend) | NAS, SPX, XAU, EUR | 16 | 0 | apexalgo_momentum_batch.ipynb |
 | 7 | Jun 2026 | US-index NY-open expansion (US30, US2000 + volume filter) | NAS, SPX, US30, US2000 | 8 | 0 at 1% risk (re-sized in batch 8) | apexalgo_us_index_batch.ipynb |
 | 8 | Jun 2026 | US-open risk sweep (Dow/Russell/SPX across risk + target) | US30, SPX, US2000 | re-sizing of batch 7 | 1: `dow_orb` (rr5, 0.25% risk, low-confidence) | apexalgo_us_risk_sweep.ipynb |
+
+Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipynb
 
 ## Running total
 

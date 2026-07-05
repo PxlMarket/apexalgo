@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""
+Oanda v20 broker wrapper, scoped to ONE account.
+
+Ported from the working orb_bot.py OandaBroker, with every hardcoded global
+replaced by instance state so multiple brokers (one per sub-account) can run
+side by side under one manager process.
+
+Nothing here knows about strategies. It only does account-specific Oanda calls.
+"""
+import time
+import logging
+from datetime import datetime, timezone
+from dataclasses import dataclass
+from typing import List, Optional
+from zoneinfo import ZoneInfo
+
+NY_TZ = ZoneInfo("America/New_York")
+
+
+@dataclass
+class Candle:
+    time: datetime
+    o: float
+    h: float
+    l: float
+    c: float
+
+    @property
+    def ny(self) -> datetime:
+        return self.time.astimezone(NY_TZ)
+
+
+@dataclass
+class Signal:
+    direction: str            # "LONG" or "SHORT"
+    entry: float
+    stop_loss: float
+    take_profit: Optional[float]
+    units: int
+
+
+class OandaBroker:
+    RECONNECT_DELAYS = [5, 10, 20, 40, 60, 120, 300]
+    MAX_RECONNECT = 10
+
+    def __init__(self, token: str, account_id: str, instrument: str,
+                 practice: bool = True, account_ccy: str = "GBP",
+                 logger: Optional[logging.Logger] = None):
+        self.token = token
+        self.account_id = account_id
+        self.instrument = instrument
+        self.practice = practice
+        self.account_ccy = account_ccy
+        self.log = logger or logging.getLogger(f"broker.{account_id}")
+
+        self.connected = False
+        self._reconnect_attempt = 0
+        self._last_reconnect = 0
+        self._api = None
+        self._connect()
+
+    def _connect(self):
+        try:
+            import oandapyV20
+            import oandapyV20.endpoints.accounts as accounts
+            env = "practice" if self.practice else "live"
+            self._api = oandapyV20.API(access_token=self.token, environment=env)
+            r = accounts.AccountSummary(self.account_id)
+            self._api.request(r)
+            self.connected = True
+            self._reconnect_attempt = 0
+            bal = float(r.response["account"]["balance"])
+            self.log.info(f"Connected ({env}) | {self.account_id} | "
+                          f"{self.instrument} | {self.account_ccy} {bal:,.2f}")
+        except ImportError:
+            self.log.error("oandapyV20 not installed: "
+                           "pip install oandapyV20 --break-system-packages")
+        except Exception as e:
+            self.log.error(f"Connection failed: {e}")
+            self.connected = False
+
+    def is_alive(self) -> bool:
+        try:
+            import oandapyV20.endpoints.accounts as accounts
+            r = accounts.AccountSummary(self.account_id)
+            self._api.request(r)
+            self.connected = True
+            return True
+        except Exception:
+            self.connected = False
+            return False
+
+    def try_reconnect(self) -> bool:
+        if self._reconnect_attempt >= self.MAX_RECONNECT:
+            return False
+        delay = self.RECONNECT_DELAYS[min(self._reconnect_attempt,
+                                          len(self.RECONNECT_DELAYS) - 1)]
+        if time.time() - self._last_reconnect < delay:
+            return False
+        self._last_reconnect = time.time()
+        self._reconnect_attempt += 1
+        self.log.info(f"Reconnect attempt {self._reconnect_attempt}/{self.MAX_RECONNECT}")
+        self._connect()
+        return self.connected
+
+    def reset_reconnect(self):
+        self._reconnect_attempt = 0
+        self._last_reconnect = 0
+
+    def get_candles(self, count: int = 60, granularity: str = "M15") -> List[Candle]:
+        try:
+            import oandapyV20.endpoints.instruments as instruments
+            r = instruments.InstrumentsCandles(
+                instrument=self.instrument,
+                params={"count": count + 1, "granularity": granularity, "price": "M"})
+            self._api.request(r)
+            out = []
+            for c in r.response.get("candles", []):
+                if not c.get("complete"):
+                    continue
+                t = datetime.fromisoformat(c["time"].replace("Z", "+00:00"))
+                m = c["mid"]
+                out.append(Candle(t, float(m["o"]), float(m["h"]),
+                                  float(m["l"]), float(m["c"])))
+            return out
+        except Exception as e:
+            self.log.error(f"Candle fetch error: {e}")
+            return []
+
+    def get_balance(self) -> Optional[float]:
+        try:
+            import oandapyV20.endpoints.accounts as accounts
+            r = accounts.AccountSummary(self.account_id)
+            self._api.request(r)
+            return float(r.response["account"]["NAV"])
+        except Exception as e:
+            self.log.error(f"Balance error: {e}")
+            return None
+
+    def has_open_position(self) -> Optional[bool]:
+        try:
+            import oandapyV20.endpoints.positions as positions
+            r = positions.OpenPositions(self.account_id)
+            self._api.request(r)
+            for pos in r.response.get("positions", []):
+                if pos["instrument"] == self.instrument:
+                    if int(float(pos["long"]["units"])) != 0 or \
+                       int(float(pos["short"]["units"])) != 0:
+                        return True
+            return False
+        except Exception as e:
+            self.log.error(f"Position check error: {e}")
+            return None
+
+    def account_info(self) -> Optional[dict]:
+        try:
+            import oandapyV20.endpoints.accounts as accounts
+            import oandapyV20.endpoints.pricing as pricing
+            ra = accounts.AccountSummary(self.account_id)
+            self._api.request(ra)
+            acc = ra.response["account"]
+            margin_available = float(acc.get("marginAvailable", 0))
+            margin_rate = float(acc.get("marginRate", 0.05) or 0.05)
+            rp = pricing.PricingInfo(self.account_id,
+                                     params={"instruments": self.instrument})
+            self._api.request(rp)
+            p = rp.response.get("prices", [])
+            price = None
+            if p:
+                bid = float(p[0]["bids"][0]["price"])
+                ask = float(p[0]["asks"][0]["price"])
+                price = (bid + ask) / 2
+            return {"margin_available": margin_available,
+                    "margin_rate": margin_rate, "price": price}
+        except Exception as e:
+            self.log.error(f"Account info error: {e}")
+            return None
+
+    def market_order(self, sig: Signal) -> Optional[str]:
+        try:
+            import oandapyV20.endpoints.orders as orders
+            units = sig.units if sig.direction == "LONG" else -sig.units
+            order = {
+                "order": {
+                    "type": "MARKET",
+                    "instrument": self.instrument,
+                    "units": str(units),
+                    "timeInForce": "FOK",
+                    "positionFill": "DEFAULT",
+                    "stopLossOnFill": {"price": f"{sig.stop_loss:.2f}"},
+                }
+            }
+            if sig.take_profit:
+                order["order"]["takeProfitOnFill"] = {"price": f"{sig.take_profit:.2f}"}
+            r = orders.OrderCreate(self.account_id, data=order)
+            self._api.request(r)
+            fill = r.response.get("orderFillTransaction")
+            if fill:
+                return fill.get("tradeOpened", {}).get("tradeID") or fill.get("id")
+            self.log.error(f"Order not filled: {r.response}")
+            return None
+        except Exception as e:
+            self.log.error(f"Market order error: {e}")
+            return None
+
+    def get_closed_trade_by_id(self, trade_id: str) -> Optional[dict]:
+        try:
+            import oandapyV20.endpoints.trades as trades_ep
+            r = trades_ep.TradeDetails(self.account_id, tradeID=trade_id)
+            self._api.request(r)
+            t = r.response.get("trade", {})
+            if t.get("state") == "CLOSED":
+                return {"exit_price": float(t.get("averageClosePrice", 0)),
+                        "pnl": float(t.get("realizedPL", 0))}
+            return None
+        except Exception as e:
+            self.log.error(f"Closed trade lookup error: {e}")
+            return None
+
+    def close_position(self):
+        try:
+            import oandapyV20.endpoints.positions as positions
+            r = positions.PositionClose(
+                self.account_id, instrument=self.instrument,
+                data={"longUnits": "ALL", "shortUnits": "ALL"})
+            self._api.request(r)
+            self.log.info("Position closed.")
+        except Exception as e:
+            msg = str(e)
+            if "CLOSEOUT_POSITION_DOESNT_EXIST" in msg or "does not exist" in msg:
+                self.log.info("Close skipped: no open position (already closed).")
+            else:
+                self.log.error(f"Close position error: {e}")
+
+    def gbp_conversion(self) -> float:
+        """Account-ccy units per 1 unit of instrument quote-ccy (USD) move.
+        For USD-quoted instruments and a GBP account this is 1 / GBPUSD."""
+        try:
+            import oandapyV20.endpoints.pricing as pricing
+            r = pricing.PricingInfo(self.account_id, params={"instruments": "GBP_USD"})
+            self._api.request(r)
+            p = r.response.get("prices", [])
+            if p:
+                bid = float(p[0]["bids"][0]["price"])
+                ask = float(p[0]["asks"][0]["price"])
+                gbpusd = (bid + ask) / 2
+                return 1.0 / gbpusd
+        except Exception as e:
+            self.log.warning(f"GBP rate fetch failed: {e}, using 1/1.27")
+        return 1.0 / 1.27

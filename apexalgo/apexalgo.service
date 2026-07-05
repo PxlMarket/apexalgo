@@ -1,0 +1,16 @@
+[Unit]
+Description=ApexAlgo multi-strategy manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/apexalgo
+ExecStart=/usr/bin/python3 /root/apexalgo/manager.py /root/apexalgo/configs
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

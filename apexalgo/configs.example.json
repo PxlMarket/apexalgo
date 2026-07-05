@@ -1,0 +1,15 @@
+{
+  "name": "nas-orb",
+  "strategy_type": "orb",
+  "instrument": "NAS100_USD",
+  "account_id": "101-004-XXXXXXXX-00X",
+  "oanda_token": "YOUR_OANDA_TOKEN_HERE",
+  "oanda_practice": true,
+  "risk_pct": 0.0075,
+  "enabled": true,
+  "max_daily_loss_pct": 0.04,
+  "max_drawdown_pct": 0.30,
+  "baseline_equity": 10000.0,
+  "discord_webhook_url": null,
+  "params": { "target_r": 10 }
+}

@@ -29,3 +29,11 @@ auto-backtester-491822-6c08621e1c7b.json
 auto-backtester-491822-b556e83bf0cf.json
 *.pine
 oanda_transactions_*.csv
+
+apexalgo/configs/
+apexalgo/data/
+apexalgo/dash_auth.json
+apexalgo/dash_secret
+apexalgo/__pycache__/
+apexalgo/strategies/__pycache__/
+apexalgo/*.pyc

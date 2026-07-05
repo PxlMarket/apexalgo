@@ -1,125 +1,71 @@
-# ApexAlgo — NY-Open ORB Trading Bots
+# ApexAlgo
 
-Automated intraday trading bots for NAS100 and SPX500, built in Python on the Oanda v20 API,
-running live on a demo account via systemd on a Linux VPS.
+Automated intraday trading system built in Python on the Oanda v20 API, running live on demo
+accounts via systemd on a Linux VPS. Strategies are validated through an honest backtest engine
+before going live, and run isolated on separate accounts under a config-driven manager with a
+web control dashboard.
 
-This project is as much about **how to test a trading strategy honestly** as it is about the
-bots themselves. The central discipline: only trade a strategy that survives out-of-sample
-validation, and never let an optimistic backtest talk you into something that doesn't work.
+This repo is the full record of the project: the code, every strategy tested (including the ones
+that failed), and dated logs of how it was built. It is written to be verifiable, the backtest
+results reproduce from the committed notebooks, and the dated logs cross-reference the broker's own
+records and this repo's git history.
 
----
+## What it does
 
-## What's here
+- Runs multiple trading strategies at once, each isolated on its own Oanda sub-account (own balance,
+  own risk, own P&L).
+- Validates every strategy through a strict backtest (real bid/ask data, correct-side fills, stop
+  slippage, financing, train/validation/locked-holdout split) before it goes live.
+- Controlled from a web dashboard: add, stop, pause, edit, and delete strategies, and view
+  per-strategy stats and equity curves.
 
-| File | What it is |
-|------|-----------|
-| `orb_bot.py` | The live bot engine. Shared by both instruments, driven by a config file. Handles data, signal, execution, risk sizing, safety guards, state persistence, Discord alerts. |
-| `casper_backtest_engine.ipynb` | The honest backtest engine. Oanda bid/ask data, real costs, train/validation/holdout split, walk-forward, Monte Carlo. |
-| `casper_bot_production.py` | The original gold (XAU/USD) bot, retired after honest testing showed it had no edge. Kept for history. |
-| `config_*.example.json` | Configuration templates (real configs with credentials are git-ignored). |
-| `dashboard.html`, `dashboard_api.py` | A live performance dashboard (Flask + HTML). |
-| `*.service` | systemd unit files for deployment as always-on services. |
+## Current live strategies
 
----
+The only edge that survived testing is the New York cash-open Opening Range Breakout. Three
+strategies run live, forward-testing on separate sub-accounts:
 
-## The methodology (the important part)
+- NAS100 ORB (0.75% risk)
+- SPX500 ORB (1% risk)
+- US30 / Dow ORB (0.25% risk, 5R target) — low confidence, forward-testing only
 
-Most retail trading strategies look profitable in a naive backtest and lose money live.
-The reason is almost always the same: the backtest used mid prices (no spread), ignored
-trading costs, and was tuned until it looked good. This project was built specifically to
-avoid that.
+Out of 80 strategies tested across eight batches, these are the three survivors. See
+`BACKTEST_LOG.md` for the full record and `SYSTEM_OVERVIEW.md` for how the live system works.
 
-The backtest engine enforces:
+## Repo layout
 
-- **Real broker data** — Oanda bid/ask candles, not mid prices.
-- **Real costs** — correct-side fills, stop slippage, overnight financing.
-- **A locked holdout** — data is split into train (50%) / validation (25%) / holdout (25%).
-  The holdout is examined exactly once, only on strategies that already passed everything
-  else. No tuning after looking.
-- **Capped parameter grids** — small parameter sweeps used to check robustness, never to
-  pick the best-looking variant. (Testing thousands of variations and keeping the winner is
-  how fake strategies are born.)
-- **Walk-forward and sample-size discipline** — parameters chosen on one window, tested on
-  the next; results below ~30 trades are rejected as statistically meaningless.
+- `apexalgo/` — the live production system (broker, strategy, runner, manager, dashboard). See
+  `SYSTEM_OVERVIEW.md`.
+- `*.ipynb` — the backtest notebooks, one per batch, with saved results.
+- `BACKTEST_LOG.md` — the auditable table of every strategy tested and which survived.
+- `DEVELOPMENT_LOG.md` — a dated, first-person build diary from the start of the project.
+- `APEXALGO_PROJECT_LOG.md` — the technical log of systems and fixes.
+- `SYSTEM_OVERVIEW.md` — architecture of the current multi-account system.
+- `casper_bot_production.py`, `orb_bot.py`, `*.service` — earlier single-account bot and its
+  services, kept as the record of the development and debugging phase (now retired).
 
-### Results of applying it
+## Methodology
 
-**47 strategies were tested across four batches. 2 survived.**
+The core principle is that most strategies fail honest testing, and the job is to find out which
+before risking money, not after. Win rate alone is meaningless without profit factor. Parameter
+grids are kept small and used to check robustness, not to pick the best-looking result. The holdout
+is looked at exactly once. Strategies that only work at trivial risk, or on too few trades to trust,
+are flagged or binned rather than sold.
 
-| Batch | Tested | Survived |
-|-------|--------|----------|
-| 1 — index/FX/gold ORB, mean-reversion, trend | 13 | NAS100 ORB, SPX500 ORB |
-| 2 — IBS, gaps, time-series momentum, seasonality | 12 | 0 |
-| 3 — IBS + TSMOM on deep (2015+) history | 10 | 0 |
-| 4 — a commercial bot's advertised model | 12 | 0 |
-
-A ~4% survival rate is normal for honest research. Two findings worth highlighting:
-
-- The original gold strategy this project started with showed a 52% win rate in its old
-  backtest. The honest engine showed its real performance: ~20% win rate, profit factor
-  below 1. **It was retired rather than sold.**
-- Batch 4 tested the strategies advertised by a commercial trading bot (sold on the claim of
-  ~10 strategies at 60-74% win rates). All 12 variations lost money under honest costs. The
-  high "win rate" came from low reward-to-risk targets — many small wins erased by occasional
-  large losses, with a profit factor below 1.
-
-### The surviving strategy
-
-NY-Open Opening Range Breakout (Zarattini style):
-- The first 15-minute candle of the New York session (09:30 NY) defines an opening range and
-  a direction.
-- Enter on the next candle in that direction; stop at the opposite end of the range; target
-  10× risk, or liquidate at the session close.
-- One trade per day, NY-anchored (handles US daylight saving automatically).
-- Holdout profit factors: **NAS100 2.18, SPX500 1.58** — both on data never used for tuning.
-
----
-
-## Engineering: bugs found and fixed live
-
-Backtests can't reveal execution bugs. These were found by auditing live behaviour against
-the strategy specification — and several were causing real losses on the demo account.
-
-1. **Re-entry loop + margin overflow** — the bot retried a failed order every poll cycle, and
-   tight opening ranges produced oversized positions. Fixed by committing the daily-trade flag
-   before ordering, skipping sub-noise ranges, and capping size to available margin.
-2. **Timezone / poll-timing bug** — the bot was setting its opening range 30 minutes after the
-   real NY open, trading a candle the strategy was never validated on. Fixed by scanning the
-   candle list for the correct timestamp instead of relying on poll timing.
-3. **Duplicate entry at the UTC/NY day boundary** — a trade re-fired at midnight UTC because
-   the day-reset used UTC while the strategy used New York dates. Fixed by aligning both to
-   New York time.
-4. **Oversized trades from a minimum-position floor** — when a stop was very wide, correct
-   risk sizing called for less than one unit; the backtest skips these, but the live bot was
-   forcing a minimum position, risking several times the intended amount. This caused the two
-   largest losses. Fixed by skipping the trade, matching backtest behaviour.
-
-Each fix is a separate, dated commit in this repository's history.
-
----
-
-## Tech stack
-
-- **Python** — bot engine, backtest engine, dashboard backend
-- **Oanda v20 REST API** — market data and order execution (single source of truth)
-- **Jupyter / Google Colab** — strategy research and backtesting
-- **systemd on Ubuntu (Hetzner VPS)** — deployment as resilient, auto-restarting services
-- **Discord webhooks** — live trade and status alerts
-- **pandas / numpy / matplotlib** — data handling and analysis
-
----
+The live system deliberately keeps live execution matched to the backtest: no filters or logic run
+live that weren't in the backtest, because a mismatch there is how you end up trading something you
+never actually validated.
 
 ## Status
 
-Both bots run live on a **demo** account. The strategy passed honest validation; the live
-forward-test is ongoing to confirm live execution matches the backtest before any real capital
-is considered. No real money is traded.
+Live and forward-testing on demo. Strategy search complete (80 tested, 3 survivors). Live system
+rebuilt into the multi-account production line with dashboard controls. Outstanding: a domain and
+HTTPS for the dashboard, and accumulating clean live trades on the new build to judge live against
+backtest.
 
----
+## A note on the earlier files
 
-## A note on what this project demonstrates
-
-The headline result isn't "a profitable bot." It's a working discipline: building a test
-harness honest enough to kill your own ideas, running dozens of strategies through it,
-accepting that most fail, and debugging the gap between backtest and live execution. The two
-strategies that survived did so because they passed tests designed to make them fail.
+Some files here (`casper_bot_production.py`, `orb_bot.py`, the `casper*`/`nasbot`/`spxbot` services,
+the Casper gold notebooks) are from earlier phases: the original gold strategy that was honestly
+retested and retired, and the first single-account live bots. They are kept on purpose. They are the
+record of the real process, including the dead ends and the bugs found and fixed, not just the
+polished end state.

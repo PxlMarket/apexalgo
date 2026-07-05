@@ -1,0 +1,122 @@
+# ApexAlgo — Multi-Account Production System
+
+An overview of the live trading system as rebuilt in July 2026. This is the "how it actually
+works" document: the architecture, what each part does, and how to run it. It sits alongside the
+build diary (`DEVELOPMENT_LOG.md`), the technical log (`APEXALGO_PROJECT_LOG.md`), and the strategy
+research record (`BACKTEST_LOG.md`).
+
+## What it is
+
+A config-driven system that runs multiple trading strategies at once, each isolated on its own
+Oanda sub-account. One strategy per account means each has its own balance, its own risk, and its
+own P&L, so they can't drain each other and each is trivial to track. Strategies are added, stopped,
+adjusted, and monitored from a web dashboard. The design target is up to ten or fifteen strategies
+running side by side.
+
+It replaced the previous setup of two hardcoded services (`nasbot`, `spxbot`) sharing a single
+account.
+
+## Architecture
+
+The system is split into separate parts, each with one job. The split is deliberate: signal logic
+is kept completely separate from risk and execution, so new strategies plug in without touching the
+code that places orders or manages risk.
+
+**`broker.py`** — An Oanda v20 wrapper scoped to a single account. Handles candles, balances,
+positions, orders, closes, and currency conversion. Knows nothing about strategies. One instance
+per account.
+
+**`strategy.py`** — The strategy base class and a registry. Each strategy type registers itself
+under a name (e.g. `orb`) so the rest of the system can look it up. A strategy is pure signal logic:
+given candles and the current time, it decides whether to enter, which direction, and where the
+stop and target go. It does not touch Oanda, does not size positions, and does not persist its own
+state. It also declares its tunable parameters so the dashboard can build an add/edit form for it
+automatically.
+
+**`strategies/orb.py`** — The New York-open Opening Range Breakout, the only strategy type built so
+far. The 09:30 NY candle sets the range and direction; entry is on the next candle; stop is the
+opposite extreme; target is a multiple of risk or a ride to the NY close; one attempt per day.
+
+**`runner.py`** — Ties one broker and one strategy to one account, and owns everything that isn't
+signal: risk sizing, order placement, tracking the open trade, detecting closes, logging P&L,
+persisting state, the daily-loss and drawdown kill switches, NY-close liquidation, Discord alerts,
+reconnect handling, and a status heartbeat for the dashboard. The universal risk gates live here
+and apply to every strategy:
+- skip the trade if the risk-based size rounds below one unit (the same fix that stopped oversized
+  live trades on the old bot)
+- cap size by available margin
+- reject a stop that's too tight relative to price, which would otherwise balloon the size
+
+**`manager.py`** — Watches the `configs/` folder and runs every enabled config as its own runner in
+its own thread. Add a config file and it starts; disable or delete it and it stops; edit it and it
+restarts. This is the "production line": the folder is the source of truth for what's running.
+
+**`dashboard.py`** — A Flask web app. Read-only status view plus login-protected controls (add,
+stop, pause, edit, delete) and a per-strategy detail page with full stats and charts. Reads the
+runners' status and trade-log files; never talks to Oanda itself.
+
+**`dash_auth.py`** — Master-password auth for the dashboard. Stores a salted hash, never the
+plaintext.
+
+**`apexalgo.service`** — The systemd unit that runs the manager on boot and restarts it on crash.
+
+## How a strategy is configured
+
+Each strategy is one JSON file in `configs/`. Fields:
+- `name`, `strategy_type`, `instrument`, `account_id`
+- `oanda_token`, `oanda_practice`
+- `risk_pct`, `enabled`
+- `max_daily_loss_pct`, `max_drawdown_pct`, `baseline_equity`
+- `discord_webhook_url`
+- `params` (strategy-specific, e.g. `target_r` for the ORB)
+
+A sanitised template is committed as `configs.example.json`. The real config files hold the live
+token and are never committed (they're gitignored, along with `data/`, the auth file, and the
+session secret).
+
+## Account mapping
+
+- `-001` (main): kept empty, reserved as a "graduation" account for a strategy fully trusted to run
+  on the primary account.
+- `-002`: NAS100 ORB, 0.75% risk
+- `-003`: SPX500 ORB, 1% risk
+- `-004`: US30 (Dow) ORB, 0.25% risk, 5R target (low-confidence survivor, forward-testing)
+- `-005`: spare
+
+## Running it
+
+The manager and dashboard run as systemd services on the VPS.
+
+```
+systemctl status apexalgo      # the strategy manager
+systemctl status apexdash      # the dashboard
+journalctl -u apexalgo -f      # live logs from all strategies
+```
+
+Adding a strategy: either drop a JSON file in `configs/`, or use the dashboard's Add form. The
+account must already exist on Oanda (the system assigns strategies to accounts, it does not create
+them). The manager picks up the change within about fifteen seconds.
+
+## What it deliberately does not do
+
+- No news filter. It was never backtested, and a live-only filter would break the match between
+  live and backtest.
+- Strategy logic is never editable from the dashboard, only config values are. Logic stays in
+  version-controlled files so a live bot can't be broken from a web form.
+- The dashboard does not create Oanda accounts. Sub-accounts are made in the Oanda web UI.
+
+## Known limitations
+
+- At small live balances (£1,500 to £2,000 rather than £10,000 demo), position sizing gets tight
+  and several strategies will skip many trades because the size rounds below one unit. Expected and
+  safer than forcing oversized trades, but live results at a small balance won't mirror the
+  £10,000 backtests.
+- The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
+  locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
+  forward-test, not because it's proven.
+
+## Outstanding
+
+- Domain and HTTPS (Caddy) for the dashboard, then close the raw dashboard port to the public.
+- Rotate the Oanda API token once all work is complete.
+- Accumulate clean live trades on the new system to judge live-vs-backtest on this build.

@@ -225,20 +225,31 @@ def strategy_schemas():
 
 
 # ---------- routes: auth ----------
-LOGIN_PAGE = """
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>ApexAlgo login</title>
-<style>body{font-family:system-ui;background:#0d1117;color:#e6edf3;display:flex;
-height:100vh;margin:0;align-items:center;justify-content:center}
-form{background:#161b22;padding:28px;border:1px solid #30363d;border-radius:10px;width:260px}
-h1{font-size:16px;margin:0 0 16px}input{width:100%;padding:9px;margin:6px 0;box-sizing:border-box;
-background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3}
-button{width:100%;padding:9px;background:#238636;border:0;border-radius:6px;color:#fff;
-font-weight:600;cursor:pointer;margin-top:8px}.err{color:#f85149;font-size:13px}</style>
-<form method=post><h1>ApexAlgo</h1>
-{% if error %}<div class=err>{{error}}</div>{% endif %}
-<input type=password name=password placeholder=Password autofocus>
+LOGIN_PAGE = r"""
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ApexAlgo login</title>
+<style>
+:root{--bg:#121214;--card:#1A1A1D;--text:#EDEDEF;--mut:#6C6C74;--red:#FF5C5C;}
+*{box-sizing:border-box}html{color-scheme:dark}
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);
+color:var(--text);font:400 13px/1.45 'Helvetica Neue',Helvetica,Arial,sans-serif}
+form{background:var(--card);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:26px;width:270px;
+box-shadow:0 24px 60px rgba(0,0,0,.5)}
+h1{margin:0 0 18px;font:600 15px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+h1 .sub{color:var(--mut);font-weight:400}
+input{width:100%;box-sizing:border-box;padding:9px 11px;margin-bottom:12px;background:var(--bg);
+border:1px solid rgba(255,255,255,.1);border-radius:8px;color:var(--text);
+font:400 13px 'Helvetica Neue',Helvetica,Arial,sans-serif;outline:none}
+input:focus{border-color:rgba(255,255,255,.32)}
+button{width:100%;padding:9px;background:var(--text);border:1px solid var(--text);border-radius:8px;
+color:var(--bg);font:600 12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;cursor:pointer}
+button:hover{background:#fff}.err{color:var(--red);font-size:12px;margin-bottom:10px}
+</style></head><body>
+<form method="post"><h1>ApexAlgo <span class="sub">login</span></h1>
+{% if error %}<div class="err">{{error}}</div>{% endif %}
+<input type="password" name="password" placeholder="Password" autofocus>
 <button>Log in</button></form>
+</body></html>
 """
 
 
@@ -281,6 +292,7 @@ def api_status():
             "daily_pnl": s.get("daily_pnl"), "cumulative_pnl": s.get("cumulative_pnl"),
             "max_drawdown_pct": s.get("max_drawdown_pct"),
             "open_trade": s.get("open_trade"), "killed": s.get("killed"),
+            "unrealized_pnl": s.get("unrealized_pnl", 0),
             "paused": os.path.exists(pause_file(name)),
             "stale_seconds": s.get("stale_seconds"),
         })
@@ -401,144 +413,347 @@ def api_save():
 
 
 # ---------- main page ----------
-PAGE = """
-<!doctype html><html><head><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><title>ApexAlgo</title>
+PAGE = r"""
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ApexAlgo</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;margin:0;padding:16px}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
-h1{font-size:18px;margin:0}
-button{cursor:pointer;border:0;border-radius:6px;padding:7px 12px;font-weight:600;font-size:13px}
-.add{background:#238636;color:#fff}.logout{background:#30363d;color:#e6edf3}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
-.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px}
-.name{font-weight:600;font-size:15px}
-.row{display:flex;justify-content:space-between;margin:4px 0;font-size:13px}
-.k{color:#8b949e}.pos{color:#3fb950}.neg{color:#f85149}.muted{color:#8b949e}
-.badge{font-size:11px;padding:2px 7px;border-radius:10px}
-.on{background:#238636}.off{background:#6e7681}.dead{background:#da3633}.pause{background:#9e6a03}
-.actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-.actions button{font-size:12px;padding:5px 9px;background:#21262d;color:#e6edf3;border:1px solid #30363d}
-.actions .danger{border-color:#da3633;color:#f85149}
-.updated{font-size:11px;color:#8b949e;margin-top:8px}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center}
-.modal.show{display:flex}
-.form{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:20px;width:340px;max-height:90vh;overflow:auto}
-.form h2{font-size:15px;margin:0 0 12px}
-.form label{display:block;font-size:12px;color:#8b949e;margin-top:8px}
-.form input,.form select{width:100%;box-sizing:border-box;padding:8px;margin-top:3px;
-background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#e6edf3}
-.form .save{background:#238636;color:#fff;width:100%;margin-top:14px;padding:9px}
-.ferr{color:#f85149;font-size:12px;margin-top:8px}
-</style></head><body>
-<div class=top><h1>ApexAlgo strategies</h1>
-<div><button class=add onclick=openAdd()>+ Add strategy</button>
-<button class=logout onclick="location='/logout'">Log out</button></div></div>
-<div class=grid id=grid></div>
+:root{
+  --bg:#121214; --card:#1A1A1D; --card-hover:#1D1D21;
+  --text:#EDEDEF; --val:#D2D2D7; --dim:#9A9AA2; --mut:#6C6C74;
+  --hair:rgba(255,255,255,.07);
+  --green:#3ECF8E; --red:#FF5C5C; --amber:#D7A63F; --gray:#8D8D95; --orange:#F08B5F;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;padding:20px 22px 40px;background:var(--bg);color:var(--text);
+  font:400 13px/1.45 'Helvetica Neue',Helvetica,Arial,sans-serif}
+a{color:var(--val);text-decoration:none}
+a:hover{color:var(--text)}
 
-<div class=modal id=modal><div class=form>
-<h2 id=ftitle>Add strategy</h2>
-<label>Name (lowercase, hyphens)<input id=f_name></label>
-<label>Strategy type<select id=f_type onchange=renderParams()></select></label>
-<label>Instrument<input id=f_instrument placeholder=NAS100_USD></label>
-<label>Account ID<input id=f_account placeholder=101-004-XXXXXXXX-002></label>
-<label>Risk % (0.0075 = 0.75%)<input id=f_risk placeholder=0.0075></label>
-<label>Max daily loss %<input id=f_dailyloss placeholder=0.04></label>
-<label>Max drawdown % (kill)<input id=f_dd placeholder=0.30></label>
-<label>Baseline equity<input id=f_baseline placeholder=10000></label>
-<div id=paramfields></div>
-<label><input type=checkbox id=f_enabled style=width:auto> Enabled</label>
-<div class=ferr id=ferr></div>
-<button class=save onclick=save()>Save</button>
-<button class=logout style=width:100%;margin-top:6px onclick=closeModal()>Cancel</button>
-</div></div>
+/* ---- header ---- */
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:2px 2px 18px}
+h1{margin:0;font:600 15px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:-.01em}
+h1 .sub{color:var(--mut);font-weight:400}
+.hbtns{display:flex;gap:8px}
+.btn{cursor:pointer;font:500 12.5px 'Helvetica Neue',Helvetica,Arial,sans-serif;padding:7px 14px;border-radius:8px}
+.btn-primary{font-weight:600;background:var(--text);border:1px solid var(--text);color:var(--bg)}
+.btn-primary:hover{background:#fff}
+.btn-ghost{background:transparent;border:1px solid rgba(255,255,255,.14);color:var(--dim)}
+.btn-ghost:hover{color:var(--text);border-color:rgba(255,255,255,.28)}
+.demonote{margin:-6px 2px 14px;font-size:11px;color:var(--mut)}
+
+/* ---- grid + cards ---- */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.card{background:var(--card);border-radius:10px;padding:16px 18px 10px;transition:background .12s}
+.card:hover{background:var(--card-hover)}
+.chead{display:flex;align-items:center;gap:8px;margin-bottom:13px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.name{font:500 14px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:var(--text)}
+.name:hover{text-decoration:underline;color:var(--text)}
+.cstatus{margin-left:auto;font-size:11px}
+.daily{font:300 26px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.dlabel{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin:5px 0 13px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;padding:12px 0;border-top:1px solid var(--hair)}
+.cell{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cell .k{font-size:11px;color:var(--mut)}
+.cell .v{font-size:12px;color:var(--val);font-variant-numeric:tabular-nums;text-align:right}
+.acct{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px solid var(--hair);padding:9px 0;font-size:10.5px;color:var(--mut)}
+.acct .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.cactions{display:flex;align-items:center;gap:2px;border-top:1px solid var(--hair);padding-top:6px}
+.abtn{cursor:pointer;font:500 12px 'Helvetica Neue',Helvetica,Arial,sans-serif;padding:6px 9px;background:none;border:0;color:var(--dim);border-radius:6px}
+.abtn:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.abtn-danger{color:rgba(255,92,92,.85)}
+.abtn-danger:hover{background:rgba(255,92,92,.08);color:var(--red)}
+.upd{margin-left:auto;font-size:10.5px;color:var(--mut)}
+.pos{color:var(--green)}
+.neg{color:var(--red)}
+.muted{color:var(--mut)}
+
+/* ---- "+" slots ---- */
+.slot{border:1px dashed rgba(255,255,255,.14);border-radius:10px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:6px;min-height:200px;cursor:pointer;transition:border-color .12s,background .12s}
+.slot:hover{border-color:rgba(255,255,255,.3)}
+.slot.drag{border-color:var(--green);background:rgba(62,207,142,.05)}
+.slot .plus{font:200 30px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:var(--mut);line-height:1}
+.slot .s1{font:500 12px 'Helvetica Neue',Helvetica,Arial,sans-serif;color:var(--dim)}
+.slot .s2{font-size:10.5px;color:var(--mut)}
+.slot-min .plus{color:#4E4E55}
+
+/* ---- modal ---- */
+.modal{position:fixed;inset:0;background:rgba(9,9,11,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal.show{display:flex}
+.mcard{background:var(--card);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:22px 24px;
+  width:100%;max-width:432px;max-height:92vh;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.mcard h2{margin:0 0 16px;font:500 15px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.field{display:block;margin-bottom:12px}
+.field .fl{display:block;font-size:11px;color:var(--mut);margin-bottom:5px}
+.field input,.field select{width:100%;padding:9px 11px;background:var(--bg);border:1px solid rgba(255,255,255,.1);
+  border-radius:8px;color:var(--text);font:400 13px 'Helvetica Neue',Helvetica,Arial,sans-serif;outline:none}
+.field input:focus,.field select:focus{border-color:rgba(255,255,255,.32)}
+.field input:disabled{opacity:.45}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fsect{border-top:1px solid var(--hair);padding-top:12px}
+.fsect .fcap{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:10px}
+.fcheck{display:flex;align-items:center;gap:8px;margin:2px 0 16px;cursor:pointer;font-size:12.5px;color:var(--val)}
+.fcheck input{width:15px;height:15px;accent-color:var(--green);margin:0}
+.ferr{color:var(--red);font-size:11.5px;margin:0 0 10px;min-height:0}
+.fbtns{display:flex;gap:8px;justify-content:flex-end;border-top:1px solid var(--hair);padding-top:14px}
+
+@media (max-width:640px){
+  body{padding:14px 14px 32px}
+  .card{padding:15px 16px 9px}
+  .slot{min-height:120px}
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>ApexAlgo <span class="sub">strategies</span></h1>
+  <div class="hbtns">
+    <button class="btn btn-primary" onclick="openAdd()">+ Add strategy</button>
+    <button class="btn btn-ghost" onclick="location='/logout'">Log out</button>
+  </div>
+</div>
+<div class="grid" id="grid"></div>
+
+<div class="modal" id="modal">
+  <div class="mcard">
+    <h2 id="ftitle">Add strategy</h2>
+    <label class="field"><span class="fl">Name (lowercase, hyphens)</span><input id="f_name" placeholder="ftse-orb"></label>
+    <div class="frow" style="margin-bottom:12px">
+      <label class="field" style="margin:0"><span class="fl">Strategy type</span><select id="f_type" onchange="renderParams()"><option value="orb">orb</option></select></label>
+      <label class="field" style="margin:0"><span class="fl">Instrument</span><input id="f_instrument" placeholder="NAS100_USD"></label>
+    </div>
+    <label class="field"><span class="fl">Account ID</span><input id="f_account" placeholder="101-004-XXXXXXXX-002"></label>
+    <div class="frow" style="margin-bottom:12px">
+      <label class="field" style="margin:0"><span class="fl">Risk % (0.0075 = 0.75%)</span><input id="f_risk" placeholder="0.0075"></label>
+      <label class="field" style="margin:0"><span class="fl">Max daily loss %</span><input id="f_dailyloss" placeholder="0.04"></label>
+    </div>
+    <div class="frow" style="margin-bottom:14px">
+      <label class="field" style="margin:0"><span class="fl">Max drawdown % (kill)</span><input id="f_dd" placeholder="0.30"></label>
+      <label class="field" style="margin:0"><span class="fl">Baseline equity</span><input id="f_baseline" placeholder="10000"></label>
+    </div>
+    <div class="fsect">
+      <div class="fcap" id="pcap">parameters</div>
+      <div id="paramfields"></div>
+    </div>
+    <label class="fcheck"><input type="checkbox" id="f_enabled"> Enabled</label>
+    <div class="ferr" id="ferr"></div>
+    <div class="fbtns">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="save()">Save</button>
+    </div>
+  </div>
+</div>
 
 <script>
-let SCHEMAS={}, EDIT=null;
+/* ================= state ================= */
+let SCHEMAS = {}, EDIT = null, STRATS = [];
+
+/* ================= helpers ================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtPnl = v => { v = v || 0; return v === 0 ? '£0.00' : (v > 0 ? '+£' : '−£') + Math.abs(v).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2}); };
+const pnlCls = v => (v || 0) < 0 ? 'neg' : 'pos';
+const fmtBal = v => v == null ? '—' : '£' + (+v).toLocaleString('en-GB', {maximumFractionDigits:2});
+const fmtAgo = s => s == null ? 'never' : s < 120 ? s + 's ago' : s < 7200 ? Math.round(s/60) + 'm ago' : Math.round(s/3600) + 'h ago';
+
+/* status: same precedence as before */
+const STATUS = {
+  running:      {c:'var(--green)'},
+  paused:       {c:'var(--amber)'},
+  stopped:      {c:'var(--gray)'},
+  killed:       {c:'var(--red)'},
+  disconnected: {c:'var(--orange)'},
+  stale:        {c:'var(--red)'},
+};
+function statusOf(s){
+  if (!s.enabled) return 'stopped';
+  if (s.killed) return 'killed';
+  if (s.paused) return 'paused';
+  if (s.connected === false) return 'disconnected';
+  if (s.stale_seconds != null && s.stale_seconds > 120) return 'stale';
+  return 'running';
+}
+
+/* ================= data ================= */
 async function load(){
- const r=await fetch('/api/status'); if(r.status==401){location='/login';return}
- const d=await r.json(); SCHEMAS=d.schemas;
- const sel=document.getElementById('f_type'); sel.innerHTML='';
- for(const t in SCHEMAS){const o=document.createElement('option');o.value=t;o.textContent=t;sel.appendChild(o)}
- const g=document.getElementById('grid'); g.innerHTML='';
- if(!d.strategies.length){g.innerHTML='<div class=muted>No strategies. Add one.</div>';return}
- for(const s of d.strategies){
-  const pnl=s.daily_pnl||0, cum=s.cumulative_pnl||0;
-  let st;
-  if(!s.enabled) st='<span class="badge off">stopped</span>';
-  else if(s.killed) st='<span class="badge dead">killed</span>';
-  else if(s.paused) st='<span class="badge pause">paused</span>';
-  else if(s.connected===false) st='<span class="badge dead">disconnected</span>';
-  else if(s.stale_seconds!=null&&s.stale_seconds>120) st='<span class="badge dead">stale</span>';
-  else st='<span class="badge on">running</span>';
-  const ot=s.open_trade?`${s.open_trade.direction} ${s.open_trade.units}u @ ${(+s.open_trade.entry).toFixed(2)}`:'flat';
-  const bal=s.balance!=null?'£'+(+s.balance).toLocaleString(undefined,{maximumFractionDigits:2}):'-';
-  g.innerHTML+=`<div class=card>
-   <div class=row><a class=name href="/strategy/${s.name}" style="color:#58a6ff;text-decoration:none">${s.name}</a>${st}</div>
-   <div class=row><span class=k>instrument</span><span>${s.instrument}</span></div>
-   <div class=row><span class=k>account</span><span class=muted>${s.account_id}</span></div>
-   <div class=row><span class=k>type</span><span>${s.strategy_type}</span></div>
-   <div class=row><span class=k>risk</span><span>${(s.risk_pct*100).toFixed(2)}%</span></div>
-   <div class=row><span class=k>balance</span><span>${bal}</span></div>
-   <div class=row><span class=k>daily P&L</span><span class="${pnl>=0?'pos':'neg'}">£${(pnl||0).toFixed(2)}</span></div>
-   <div class=row><span class=k>total P&L</span><span class="${cum>=0?'pos':'neg'}">£${(cum||0).toFixed(2)}</span></div>
-   <div class=row><span class=k>max DD</span><span>${(s.max_drawdown_pct||0).toFixed(1)}%</span></div>
-   <div class=row><span class=k>position</span><span>${ot}</span></div>
-   <div class=actions>
-    ${s.enabled?`<button onclick="act('disable','${s.name}')">Stop</button>`:`<button onclick="act('enable','${s.name}')">Start</button>`}
-    ${s.paused?`<button onclick="act('unpause','${s.name}')">Unpause</button>`:`<button onclick="act('pause','${s.name}')">Pause</button>`}
-    <button onclick='openEdit(${JSON.stringify(s)})'>Edit</button>
-    <button class=danger onclick="del('${s.name}')">Delete</button>
-   </div>
-   <div class=updated>updated ${s.stale_seconds!=null?s.stale_seconds+'s ago':'never'}</div>
+  let d;
+  try {
+    const r = await fetch('/api/status');
+    if (r.status === 401) { if(window.POLL) clearInterval(window.POLL); window.location.replace('/login'); return; }
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+  } catch (e) {
+    $('grid').innerHTML = '<div class="muted">Could not reach /api/status.</div>'; return;
+  }
+  SCHEMAS = d.schemas || {};
+  const sel = $('f_type'), cur = sel.value; sel.innerHTML = '';
+  for (const t in SCHEMAS) { const o = document.createElement('option'); o.value = t; o.textContent = t; sel.appendChild(o); }
+  if (cur && SCHEMAS[cur]) sel.value = cur;
+  STRATS = d.strategies || [];
+  renderGrid();
+}
+
+/* ================= grid ================= */
+function card(s, i){
+  const st = statusOf(s), c = STATUS[st].c;
+  const pnl = s.daily_pnl || 0, cum = s.cumulative_pnl || 0, unr = s.unrealized_pnl || 0;
+  const ot = s.open_trade;
+  const posTxt = ot ? `${ot.direction} ${ot.units}u @ ${(+ot.entry).toFixed(2)}` : 'flat';
+  const posCls = ot ? (ot.direction === 'SHORT' ? 'neg' : 'pos') : '';
+  return `<div class="card">
+    <div class="chead">
+      <span class="dot" style="background:${c}"></span>
+      <a class="name" href="/strategy/${encodeURIComponent(s.name)}">${esc(s.name)}</a>
+      <span class="cstatus" style="color:${c}">${st}</span>
+    </div>
+    <div class="daily ${pnlCls(pnl)}">${fmtPnl(pnl)}</div>
+    <div class="dlabel">daily P&amp;L</div>
+    <div class="kv">
+      <div class="cell"><span class="k">unrealized</span><span class="v ${pnlCls(unr)}">${fmtPnl(unr)}</span></div>
+      <div class="cell"><span class="k">balance</span><span class="v">${fmtBal(s.balance)}</span></div>
+      <div class="cell"><span class="k">total P&amp;L</span><span class="v ${pnlCls(cum)}">${fmtPnl(cum)}</span></div>
+      <div class="cell"><span class="k">max DD</span><span class="v">${(s.max_drawdown_pct || 0).toFixed(1)}%</span></div>
+      <div class="cell"><span class="k">risk</span><span class="v">${(s.risk_pct * 100).toFixed(2)}%</span></div>
+      <div class="cell"><span class="k">type</span><span class="v">${esc(s.strategy_type)}</span></div>
+      <div class="cell"><span class="k">instrument</span><span class="v">${esc(s.instrument)}</span></div>
+      <div class="cell"><span class="k">position</span><span class="v ${posCls}">${esc(posTxt)}</span></div>
+    </div>
+    <div class="acct"><span>account</span><span class="mono">${esc(s.account_id)}</span></div>
+    <div class="cactions">
+      ${s.enabled
+        ? `<button class="abtn" onclick="cardAct('disable',${i})">Stop</button>`
+        : `<button class="abtn" onclick="cardAct('enable',${i})">Start</button>`}
+      ${s.paused
+        ? `<button class="abtn" onclick="cardAct('unpause',${i})">Unpause</button>`
+        : `<button class="abtn" onclick="cardAct('pause',${i})">Pause</button>`}
+      <button class="abtn" onclick="openEditIdx(${i})">Edit</button>
+      <button class="abtn abtn-danger" onclick="delIdx(${i})">Delete</button>
+      <span class="upd">${fmtAgo(s.stale_seconds)}</span>
+    </div>
   </div>`;
- }
 }
+
+function renderGrid(){
+  const g = $('grid');
+  g.innerHTML = STRATS.length ? STRATS.map(card).join('') : '<div class="muted" style="align-self:center">No strategies yet.</div>';
+  addSlots(g);
+}
+
+/* ---- "+" slots: fill the rest of the last grid row (min 1) ---- */
+function addSlots(g){
+  const cols = getComputedStyle(g).gridTemplateColumns.split(' ').length || 1;
+  const n = STRATS.length;
+  const count = (n % cols === 0) ? 1 : cols - (n % cols);
+  for (let i = 0; i < count; i++){
+    const d = document.createElement('div');
+    d.className = 'slot' + (i ? ' slot-min' : '');
+    d.innerHTML = i ? '<span class="plus">+</span>'
+      : '<span class="plus">+</span><span class="s1">add strategy</span><span class="s2">click or drop a config</span>';
+    d.onclick = openAdd;
+    d.ondragover = e => { e.preventDefault(); d.classList.add('drag'); };
+    d.ondragleave = () => d.classList.remove('drag');
+    d.ondrop = e => { e.preventDefault(); d.classList.remove('drag'); const f = e.dataTransfer.files[0]; if (f) importConfig(f); };
+    g.appendChild(d);
+  }
+}
+let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(renderGrid, 150); });
+
+/* drop a JSON config -> prefill the Add form (user reviews, then Save) */
+async function importConfig(file){
+  openAdd();
+  try {
+    const cfg = JSON.parse(await file.text());
+    if (cfg.name != null) $('f_name').value = cfg.name;
+    if (cfg.strategy_type && SCHEMAS[cfg.strategy_type]) $('f_type').value = cfg.strategy_type;
+    renderParams(cfg.params || null);
+    if (cfg.instrument != null) $('f_instrument').value = cfg.instrument;
+    if (cfg.account_id != null) $('f_account').value = cfg.account_id;
+    if (cfg.risk_pct != null) $('f_risk').value = cfg.risk_pct;
+    if (cfg.max_daily_loss_pct != null) $('f_dailyloss').value = cfg.max_daily_loss_pct;
+    if (cfg.max_drawdown_pct != null) $('f_dd').value = cfg.max_drawdown_pct;
+    if (cfg.baseline_equity != null) $('f_baseline').value = cfg.baseline_equity;
+    if (cfg.enabled != null) $('f_enabled').checked = !!cfg.enabled;
+  } catch (err) {
+    $('ferr').textContent = 'Could not read config: ' + err.message;
+  }
+}
+
+/* ================= modal (same field ids + save contract as before) ================= */
 function renderParams(pre){
- const t=document.getElementById('f_type').value, box=document.getElementById('paramfields');
- box.innerHTML=''; (SCHEMAS[t]||[]).forEach(p=>{
-  const v=pre&&pre[p.key]!=null?pre[p.key]:(p.default!=null?p.default:'');
-  box.innerHTML+=`<label>${p.label}<input id="p_${p.key}" value="${v}"></label>`;
- });
+  const t = $('f_type').value, box = $('paramfields');
+  $('pcap').textContent = t ? t + ' parameters' : 'parameters';
+  box.innerHTML = '';
+  (SCHEMAS[t] || []).forEach(p => {
+    const v = pre && pre[p.key] != null ? pre[p.key] : (p.default != null ? p.default : '');
+    box.innerHTML += `<label class="field"><span class="fl">${esc(p.label)}</span><input id="p_${esc(p.key)}" value="${esc(v)}"></label>`;
+  });
 }
-function openAdd(){EDIT=null;document.getElementById('ftitle').textContent='Add strategy';
- ['name','instrument','account','risk','dailyloss','dd','baseline'].forEach(x=>document.getElementById('f_'+x).value='');
- document.getElementById('f_dailyloss').value='0.04';document.getElementById('f_dd').value='0.30';
- document.getElementById('f_baseline').value='10000';document.getElementById('f_enabled').checked=false;
- document.getElementById('f_name').disabled=false;document.getElementById('ferr').textContent='';
- renderParams();document.getElementById('modal').classList.add('show');}
-function openEdit(s){EDIT=s.name;document.getElementById('ftitle').textContent='Edit '+s.name;
- document.getElementById('f_name').value=s.name;document.getElementById('f_name').disabled=true;
- document.getElementById('f_type').value=s.strategy_type;
- document.getElementById('f_instrument').value=s.instrument;
- document.getElementById('f_account').value=s.account_id;
- document.getElementById('f_risk').value=s.risk_pct;
- document.getElementById('f_enabled').checked=s.enabled;
- document.getElementById('f_dailyloss').value='0.04';document.getElementById('f_dd').value='0.30';
- document.getElementById('f_baseline').value='10000';document.getElementById('ferr').textContent='';
- renderParams(s.params);document.getElementById('modal').classList.add('show');}
-function closeModal(){document.getElementById('modal').classList.remove('show')}
+function openAdd(){
+  EDIT = null; $('ftitle').textContent = 'Add strategy';
+  ['name','instrument','account','risk','dailyloss','dd','baseline'].forEach(x => $('f_' + x).value = '');
+  $('f_dailyloss').value = '0.04'; $('f_dd').value = '0.30'; $('f_baseline').value = '10000';
+  $('f_enabled').checked = false;
+  $('f_name').disabled = false; $('ferr').textContent = '';
+  renderParams();
+  $('modal').classList.add('show');
+}
+function openEdit(s){
+  EDIT = s.name; $('ftitle').textContent = 'Edit ' + s.name;
+  $('f_name').value = s.name; $('f_name').disabled = true;
+  $('f_type').value = s.strategy_type;
+  $('f_instrument').value = s.instrument;
+  $('f_account').value = s.account_id;
+  $('f_risk').value = s.risk_pct;
+  $('f_enabled').checked = s.enabled;
+  $('f_dailyloss').value = '0.04'; $('f_dd').value = '0.30'; $('f_baseline').value = '10000';
+  $('ferr').textContent = '';
+  renderParams(s.params);
+  $('modal').classList.add('show');
+}
+const openEditIdx = i => openEdit(STRATS[i]);
+const cardAct = (a, i) => act(a, STRATS[i].name);
+const delIdx = i => del(STRATS[i].name);
+function closeModal(){ $('modal').classList.remove('show'); }
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
 async function save(){
- const t=document.getElementById('f_type').value, params={};
- (SCHEMAS[t]||[]).forEach(p=>{params[p.key]=document.getElementById('p_'+p.key).value});
- const body={name:document.getElementById('f_name').value,strategy_type:t,
-  instrument:document.getElementById('f_instrument').value,
-  account_id:document.getElementById('f_account').value,
-  risk_pct:document.getElementById('f_risk').value,
-  max_daily_loss_pct:document.getElementById('f_dailyloss').value,
-  max_drawdown_pct:document.getElementById('f_dd').value,
-  baseline_equity:document.getElementById('f_baseline').value,
-  enabled:document.getElementById('f_enabled').checked,params:params};
- const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- const j=await r.json();
- if(j.ok){closeModal();load()}else{document.getElementById('ferr').textContent=j.error||'Error'}
+  const t = $('f_type').value, params = {};
+  (SCHEMAS[t] || []).forEach(p => { params[p.key] = $('p_' + p.key).value; });
+  const body = {
+    name: $('f_name').value, strategy_type: t,
+    instrument: $('f_instrument').value,
+    account_id: $('f_account').value,
+    risk_pct: $('f_risk').value,
+    max_daily_loss_pct: $('f_dailyloss').value,
+    max_drawdown_pct: $('f_dd').value,
+    baseline_equity: $('f_baseline').value,
+    enabled: $('f_enabled').checked, params: params
+  };
+  const r = await fetch('/api/save', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (j.ok) { closeModal(); load(); } else { $('ferr').textContent = j.error || 'Error'; }
 }
-async function act(a,name){await fetch('/api/'+a+'/'+name,{method:'POST'});load()}
-async function del(name){if(!confirm('Delete '+name+'? This removes the config.'))return;
- const r=await fetch('/api/delete/'+name,{method:'POST'});const j=await r.json();
- if(!j.ok)alert(j.error||'Error');load()}
-load();setInterval(load,10000);
-</script></body></html>
+async function act(a, name){ await fetch('/api/' + a + '/' + name, {method:'POST'}); load(); }
+async function del(name){
+  if (!confirm('Delete ' + name + '? This removes the config.')) return;
+  const r = await fetch('/api/delete/' + name, {method:'POST'});
+  const j = await r.json();
+  if (!j.ok) alert(j.error || 'Error');
+  load();
+}
+
+load();
+window.POLL = setInterval(load, 10000);
+</script>
+</body>
+</html>
 """
 
 
@@ -559,80 +774,324 @@ def api_stats(name):
                 "open_trade": live.get("open_trade")}, "stats": st})
 
 
-DETAIL_PAGE = """
-<!doctype html><html><head><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><title>{{name}} - ApexAlgo</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+DETAIL_PAGE = r"""
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ApexAlgo — strategy</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;margin:0;padding:16px}
-a{color:#58a6ff;text-decoration:none}.back{font-size:13px}
-h1{font-size:20px;margin:8px 0 4px}.sub{color:#8b949e;font-size:13px;margin-bottom:16px}
-.wrap{display:grid;gap:14px;grid-template-columns:1fr 1fr}
-.card{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px}
-.full{grid-column:1/-1}
-.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px}
-.stat{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px solid #21262d}
-.k{color:#8b949e}.pos{color:#3fb950}.neg{color:#f85149}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{text-align:right;padding:5px 8px;border-bottom:1px solid #21262d}
-th:first-child,td:first-child{text-align:left}
-th{color:#8b949e;font-weight:500}
-.empty{color:#8b949e;padding:20px;text-align:center}
-h3{font-size:14px;margin:0 0 10px}
-</style></head><body>
-<a class=back href="/">&larr; back</a>
-<h1 id=title>{{name}}</h1>
-<div class=sub id=sub></div>
-<div id=content></div>
-<script>
-const NAME="{{name}}";
-function money(v){return (v<0?'-':'')+'£'+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}
-function cls(v){return v>=0?'pos':'neg'}
-async function load(){
- const r=await fetch('/api/stats/'+NAME); if(r.status==401){location='/login';return}
- const d=await r.json(); const s=d.stats;
- document.getElementById('sub').textContent=`${d.config.instrument} · ${d.config.account_id} · ${d.config.strategy_type} · risk ${(d.config.risk_pct*100).toFixed(2)}%`;
- const c=document.getElementById('content');
- if(!s||!s.trades){c.innerHTML='<div class="card full empty">No trades yet. Stats appear once this strategy has traded.</div>';return}
- c.innerHTML=`
- <div class=wrap>
-  <div class=card><h3>Performance</h3><div class=statgrid>
-   <div class=stat><span class=k>Trades</span><span>${s.trades}</span></div>
-   <div class=stat><span class=k>Win rate</span><span>${s.win_rate}%</span></div>
-   <div class=stat><span class=k>Total P&L</span><span class="${cls(s.total_pnl)}">${money(s.total_pnl)}</span></div>
-   <div class=stat><span class=k>Gain</span><span class="${cls(s.gain_pct)}">${s.gain_pct}%</span></div>
-   <div class=stat><span class=k>Profit factor</span><span>${s.profit_factor??'-'}</span></div>
-   <div class=stat><span class=k>Expectancy</span><span class="${cls(s.expectancy)}">${money(s.expectancy)}</span></div>
-   <div class=stat><span class=k>Avg win</span><span class=pos>${money(s.avg_win)}</span></div>
-   <div class=stat><span class=k>Avg loss</span><span class=neg>${money(s.avg_loss)}</span></div>
-   <div class=stat><span class=k>Best</span><span class=pos>${money(s.best)}</span></div>
-   <div class=stat><span class=k>Worst</span><span class=neg>${money(s.worst)}</span></div>
-   <div class=stat><span class=k>Max drawdown</span><span>${s.max_drawdown}%</span></div>
-   <div class=stat><span class=k>Current streak</span><span class="${cls(s.streak)}">${s.streak>0?s.streak+' W':Math.abs(s.streak)+' L'}</span></div>
-   <div class=stat><span class=k>Longs won</span><span>${s.longs_won}/${s.longs} (${s.long_wr}%)</span></div>
-   <div class=stat><span class=k>Shorts won</span><span>${s.shorts_won}/${s.shorts} (${s.short_wr}%)</span></div>
-  </div></div>
-  <div class=card><h3>Equity curve</h3><canvas id=eqchart height=180></canvas></div>
-  <div class="card full"><h3>Monthly</h3><canvas id=mochart height=90></canvas></div>
-  <div class="card full"><h3>Recent trades</h3>
-   <table><thead><tr><th>Date</th><th>Dir</th><th>Entry</th><th>Exit</th><th>Units</th><th>P&L</th><th>Result</th></tr></thead>
-   <tbody>${s.recent.map(t=>`<tr><td>${t.date}</td><td>${t.direction}</td><td>${t.entry.toFixed(2)}</td><td>${t.exit.toFixed(2)}</td><td>${t.units}</td><td class="${cls(t.pnl)}">${money(t.pnl)}</td><td>${t.result}</td></tr>`).join('')}</tbody></table>
-  </div>
- </div>`;
- new Chart(document.getElementById('eqchart'),{type:'line',
-  data:{labels:s.equity.map((_,i)=>i),datasets:[{data:s.equity,borderColor:'#58a6ff',
-   fill:true,backgroundColor:'rgba(88,166,255,.08)',pointRadius:0,borderWidth:2,tension:.1}]},
-  options:{plugins:{legend:{display:false}},scales:{x:{display:false},
-   y:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}}}}});
- new Chart(document.getElementById('mochart'),{type:'bar',
-  data:{labels:s.monthly.map(m=>m.month),datasets:[{data:s.monthly.map(m=>m.pct),maxBarThickness:80,
-   backgroundColor:s.monthly.map(m=>m.pct>=0?'#3fb950':'#f85149')}]},
-  options:{plugins:{legend:{display:false}},scales:{x:{ticks:{color:'#8b949e'},grid:{display:false}},
-   y:{ticks:{color:'#8b949e',callback:v=>v+'%'},grid:{color:'#21262d'}}}}});
+:root{
+  --bg:#121214; --card:#1A1A1D;
+  --text:#EDEDEF; --val:#D2D2D7; --dim:#9A9AA2; --mut:#6C6C74;
+  --hair:rgba(255,255,255,.07);
+  --green:#3ECF8E; --red:#FF5C5C; --amber:#D7A63F; --gray:#8D8D95; --orange:#F08B5F;
 }
-load();
-</script></body></html>
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;padding:20px 22px 40px;background:var(--bg);color:var(--text);
+  font:400 13px/1.45 'Helvetica Neue',Helvetica,Arial,sans-serif}
+a{color:var(--dim);text-decoration:none}
+a:hover{color:var(--text)}
+
+.back{display:inline-block;font-size:12px;margin-bottom:12px}
+.head{display:flex;align-items:center;gap:9px;margin-bottom:3px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+h1{margin:0;font:500 20px 'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:-.01em}
+.hstatus{font-size:12px}
+.meta{font:400 11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);margin:0 0 18px 17px}
+.demonote{margin:-8px 0 14px 17px;font-size:11px;color:var(--mut)}
+
+.panel{background:var(--card);border-radius:10px;padding:16px 18px;margin-bottom:12px}
+.panel h2{margin:0 0 10px;font:500 13px 'Helvetica Neue',Helvetica,Arial,sans-serif}
+.cols2{display:grid;grid-template-columns:1fr 1.1fr;gap:12px;margin-bottom:12px}
+.cols2 .panel{margin:0}
+
+/* performance */
+.perf{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}
+.prow{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.prow .k{font-size:11.5px;color:var(--mut)}
+.prow .v{font-size:12.5px;color:var(--val);font-variant-numeric:tabular-nums;text-align:right}
+.pos{color:var(--green)}
+.neg{color:var(--red)}
+.empty{color:var(--mut);font-size:12px;padding:20px 0}
+
+/* equity */
+.eqwrap{position:relative;height:220px;margin-top:12px}
+.eqtick{position:absolute;left:0;width:42px;text-align:right;font-size:10px;color:var(--mut);font-variant-numeric:tabular-nums}
+.eqsvg{position:absolute;left:52px;right:0;top:0;bottom:0}
+.eqsvg svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.eqx{display:flex;justify-content:space-between;margin:8px 0 0 52px;font-size:10px;color:var(--mut)}
+
+/* monthly */
+.months{display:flex;gap:34px;padding:4px 6px 0;overflow-x:auto}
+.mcell{display:flex;flex-direction:column;align-items:center;width:56px;flex:none}
+.mval{font-size:10.5px;margin-bottom:4px;font-variant-numeric:tabular-nums}
+.mup{display:flex;align-items:flex-end;width:100%}
+.mdn{display:flex;align-items:flex-start;width:100%}
+.mzero{height:1px;background:rgba(255,255,255,.14);width:100%}
+.mbar{width:100%}
+.mbar.up{background:var(--green);border-radius:3px 3px 0 0}
+.mbar.dn{background:var(--red);border-radius:0 0 3px 3px}
+.mlab{font-size:10.5px;color:var(--mut);margin-top:7px;white-space:nowrap}
+
+/* trades */
+.tblwrap{overflow-x:auto}
+.tbl{min-width:600px}
+.trow{display:grid;grid-template-columns:1.1fr .7fr 1fr 1fr .6fr 1fr .7fr;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)}
+.trow.thead{border-bottom:1px solid rgba(255,255,255,.1);padding:8px 0 7px}
+.trow.thead span{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.trow span{font-size:12px;color:var(--val);font-variant-numeric:tabular-nums}
+.trow .rt{text-align:right}
+.trow .dir{font-size:11.5px;color:var(--dim)}
+.trow .res{font-size:11px;text-align:right}
+
+@media (max-width:900px){ .cols2{grid-template-columns:1fr} }
+@media (max-width:640px){ body{padding:14px 14px 32px} .perf{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+
+<a class="back" href="/">← back</a>
+<div class="head">
+  <span class="dot" id="sdot" hidden></span>
+  <h1 id="sname">…</h1>
+  <span class="hstatus" id="sstatus"></span>
+</div>
+<div class="meta" id="smeta"></div>
+
+<div class="cols2">
+  <div class="panel">
+    <h2>Performance</h2>
+    <div class="perf" id="perf"></div>
+  </div>
+  <div class="panel">
+    <h2>Equity curve</h2>
+    <div class="eqwrap" id="eqchart"></div>
+    <div class="eqx" id="eqx"></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Monthly</h2>
+  <div class="months" id="months"></div>
+</div>
+
+<div class="panel">
+  <h2>Recent trades</h2>
+  <div class="tblwrap"><div class="tbl" id="trades"></div></div>
+</div>
+
+<script>
+/* ================= helpers ================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtPnl = v => { v = v || 0; return v === 0 ? '£0.00' : (v > 0 ? '+£' : '−£') + Math.abs(v).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2}); };
+const pnlCls = v => (v || 0) < 0 ? 'neg' : 'pos';
+const num2 = v => (+v).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2});
+const STATUS = { running:'var(--green)', paused:'var(--amber)', stopped:'var(--gray)', killed:'var(--red)', disconnected:'var(--orange)', stale:'var(--red)' };
+function statusOf(s){
+  if (s.enabled == null) return null;
+  if (!s.enabled) return 'stopped';
+  if (s.killed) return 'killed';
+  if (s.paused) return 'paused';
+  if (s.connected === false) return 'disconnected';
+  if (s.stale_seconds != null && s.stale_seconds > 120) return 'stale';
+  return 'running';
+}
+
+/* ================= load ================= */
+const NAME = decodeURIComponent((location.pathname.match(/\/strategy\/([^\/]+)/) || [])[1] || '')
+          || new URLSearchParams(location.search).get('name') || '';
+
+async function loadDetail(){
+  let d;
+  {
+    try {
+      const r = await fetch('/api/strategy/' + encodeURIComponent(NAME));
+      if (r.status === 401) { location = '/login'; return; }
+      if (!r.ok) throw new Error(r.status);
+      d = await r.json();
+    } catch (e) {
+      $('perf').innerHTML=''; return;
+    }
+  }
+  render(d);
+}
+
+/* ================= render ================= */
+function render(d){
+  document.title = 'ApexAlgo — ' + (d.name || NAME);
+  $('sname').textContent = d.name || NAME || '—';
+  const st = statusOf(d);
+  if (st) {
+    $('sdot').hidden = false;
+    $('sdot').style.background = STATUS[st];
+    $('sstatus').textContent = st;
+    $('sstatus').style.color = STATUS[st];
+  }
+  $('smeta').textContent = [
+    d.instrument,
+    d.account_id,
+    d.strategy_type,
+    d.risk_pct != null ? 'risk ' + (d.risk_pct * 100).toFixed(2) + '%' : null
+  ].filter(Boolean).join(' · ');
+
+  renderPerf(d.stats || {});
+  drawEquity(d.equity);
+  drawMonthly(d.monthly);
+  drawTrades(d.trades);
+}
+
+function renderPerf(s){
+  const money = v => v == null ? null : fmtPnl(v);
+  const cls   = v => v == null ? '' : pnlCls(v);
+  const pct1  = v => v == null ? null : v.toFixed(1) + '%';
+  const streak = s.streak_n != null ? s.streak_n + ' ' + (s.streak_type || '') : null;
+  const frac = (w, t) => (w == null || t == null) ? null : `${w}/${t} (${t ? Math.round(w / t * 100) : 0}%)`;
+  const rows = [   // [label, value, class] — same 14 stats, same order as the old page
+    ['Trades',         s.trades,                            ''],
+    ['Win rate',       s.win_rate_pct != null ? Math.round(s.win_rate_pct) + '%' : null, ''],
+    ['Total P&L',      money(s.total_pnl),                  cls(s.total_pnl)],
+    ['Gain',           s.gain_pct != null ? (s.gain_pct > 0 ? '+' : '') + s.gain_pct.toFixed(2) + '%' : null, cls(s.gain_pct)],
+    ['Profit factor',  s.profit_factor != null ? (+s.profit_factor).toFixed(2) : null, ''],
+    ['Expectancy',     money(s.expectancy),                 cls(s.expectancy)],
+    ['Avg win',        money(s.avg_win),                    cls(s.avg_win)],
+    ['Avg loss',       money(s.avg_loss),                   cls(s.avg_loss)],
+    ['Best',           money(s.best),                       cls(s.best)],
+    ['Worst',          money(s.worst),                      cls(s.worst)],
+    ['Max drawdown',   pct1(s.max_drawdown_pct),            ''],
+    ['Current streak', streak,                              s.streak_type === 'L' ? 'neg' : s.streak_type === 'W' ? 'pos' : ''],
+    ['Longs won',      frac(s.longs_won, s.longs_total),    ''],
+    ['Shorts won',     frac(s.shorts_won, s.shorts_total),  '']
+  ];
+  $('perf').innerHTML = rows.map(([k, v, c]) =>
+    `<div class="prow"><span class="k">${k}</span><span class="v ${c}">${v == null ? '—' : esc(v)}</span></div>`
+  ).join('');
+}
+
+function drawEquity(eqRaw){
+  const wrap = $('eqchart'), xl = $('eqx');
+  if (!eqRaw || eqRaw.length < 2) { wrap.innerHTML = '<div class="empty">No equity data yet.</div>'; xl.innerHTML = ''; return; }
+  const pts = eqRaw.map(p => typeof p === 'number' ? {v: p} : p);
+  const vs = pts.map(p => p.v), mn = Math.min(...vs), mx = Math.max(...vs), span = (mx - mn) || 1;
+  const W = 600, H = 220, PT = 12, PB = 14;
+  const y = v => H - PB - (v - mn) / span * (H - PT - PB);
+  const x = i => i / (pts.length - 1) * W;
+  const line = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
+  // nice y ticks
+  const pow = Math.pow(10, Math.floor(Math.log10(span / 4)));
+  const step = [1, 2, 5, 10].map(m => m * pow).find(s => span / s <= 5) || 5 * pow;
+  const ticks = []; for (let t = Math.ceil(mn / step) * step; t <= mx + 1e-9; t += step) ticks.push(t);
+  const up = vs[vs.length - 1] >= vs[0];
+  const col = up ? 'var(--green)' : 'var(--red)';
+  const fill = up ? 'rgba(62,207,142,.08)' : 'rgba(255,92,92,.08)';
+  wrap.innerHTML =
+    ticks.map(t => `<div class="eqtick" style="top:${(y(t) - 7).toFixed(0)}px">${t.toLocaleString('en-GB')}</div>`).join('') +
+    `<div class="eqsvg"><svg viewBox="0 0 600 220" preserveAspectRatio="none">
+       <path d="${ticks.map(t => 'M0 ' + y(t).toFixed(1) + ' H600').join(' ')}" stroke="rgba(255,255,255,.06)" stroke-width="1" fill="none"></path>
+       <polygon points="0,${H} ${line} ${W},${H}" fill="${fill}"></polygon>
+       <polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"></polyline>
+     </svg></div>`;
+  xl.innerHTML = (pts[0].t && pts[pts.length - 1].t)
+    ? `<span>${esc(pts[0].t)}</span><span>${esc(pts[pts.length - 1].t)}</span>` : '';
+}
+
+function drawMonthly(ms){
+  const box = $('months');
+  if (!ms || !ms.length) { box.innerHTML = '<div class="empty">No closed months yet.</div>'; return; }
+  const maxUp = Math.max(0, ...ms.map(m => m.pct));
+  const maxDn = Math.max(0, ...ms.map(m => -m.pct));
+  const T = 130;
+  const uh = (maxUp + maxDn) ? T * maxUp / (maxUp + maxDn) : 0;
+  const dh = T - uh;
+  box.innerHTML = ms.map(m => {
+    const neg = m.pct < 0, mag = Math.abs(m.pct);
+    const h = (neg ? (maxDn ? mag / maxDn * dh : 0) : (maxUp ? mag / maxUp * uh : 0)).toFixed(1);
+    const lbl = (m.pct > 0 ? '+' : '') + (+m.pct.toFixed(2)) + '%';
+    return `<div class="mcell">
+      <div class="mval ${neg ? 'neg' : 'pos'}">${lbl}</div>
+      <div class="mup" style="height:${uh.toFixed(1)}px">${neg ? '' : `<div class="mbar up" style="height:${h}px"></div>`}</div>
+      <div class="mzero"></div>
+      <div class="mdn" style="height:${dh.toFixed(1)}px">${neg ? `<div class="mbar dn" style="height:${h}px"></div>` : ''}</div>
+      <div class="mlab">${esc(m.month)}</div>
+    </div>`;
+  }).join('');
+}
+
+function drawTrades(ts){
+  const head = `<div class="trow thead">
+    <span>Date</span><span>Dir</span><span class="rt">Entry</span><span class="rt">Exit</span>
+    <span class="rt">Units</span><span class="rt">P&amp;L</span><span class="rt">Result</span></div>`;
+  if (!ts || !ts.length) { $('trades').innerHTML = head + '<div class="empty">No trades yet.</div>'; return; }
+  $('trades').innerHTML = head + ts.map(t => `<div class="trow">
+    <span>${esc(t.date)}</span>
+    <span class="dir">${esc(t.dir)}</span>
+    <span class="rt">${num2(t.entry)}</span>
+    <span class="rt">${num2(t.exit)}</span>
+    <span class="rt">${esc(t.units)}</span>
+    <span class="rt ${pnlCls(t.pnl)}">${fmtPnl(t.pnl)}</span>
+    <span class="res ${pnlCls(t.pnl)}">${esc(t.result || (t.pnl < 0 ? 'LOSS' : 'WIN'))}</span>
+  </div>`).join('');
+}
+
+loadDetail();
+</script>
+</body>
+</html>
 """
+
+
+
+
+@app.route("/api/strategy/<name>")
+@login_required
+def api_strategy(name):
+    if name not in read_configs():
+        abort(404)
+    cfg = read_configs()[name]
+    live = read_statuses().get(name, {})
+    st = compute_stats(name)
+    out = {
+        "name": name,
+        "instrument": cfg.get("instrument"),
+        "account_id": cfg.get("account_id"),
+        "strategy_type": cfg.get("strategy_type"),
+        "risk_pct": cfg.get("risk_pct"),
+        "enabled": cfg.get("enabled", False),
+        "paused": os.path.exists(pause_file(name)),
+        "killed": live.get("killed"),
+        "connected": live.get("connected"),
+        "stale_seconds": live.get("stale_seconds"),
+        "stats": None, "equity": [], "monthly": [], "trades": [],
+    }
+    if st and st.get("trades"):
+        out["stats"] = {
+            "trades": st["trades"],
+            "win_rate_pct": st["win_rate"],
+            "total_pnl": st["total_pnl"],
+            "gain_pct": st["gain_pct"],
+            "profit_factor": st["profit_factor"],
+            "expectancy": st["expectancy"],
+            "avg_win": st["avg_win"],
+            "avg_loss": st["avg_loss"],
+            "best": st["best"],
+            "worst": st["worst"],
+            "max_drawdown_pct": st["max_drawdown"],
+            "streak_n": abs(st["streak"]),
+            "streak_type": "W" if st["streak"] >= 0 else "L",
+            "longs_won": st["longs_won"], "longs_total": st["longs"],
+            "shorts_won": st["shorts_won"], "shorts_total": st["shorts"],
+        }
+        out["equity"] = st["equity"]
+        out["monthly"] = st["monthly"]
+        out["trades"] = [
+            {"date": t["date"], "dir": t["direction"], "entry": t["entry"],
+             "exit": t["exit"], "units": t["units"], "pnl": t["pnl"],
+             "result": t["result"]}
+            for t in st["recent"]
+        ]
+    return jsonify(out)
 
 
 @app.route("/strategy/<name>")

@@ -353,6 +353,7 @@ class Runner:
                 "paused": os.path.exists(self.pause_file),
                 "open_trade": self.open_trade,
                 "cumulative_pnl": round(self._cumulative(), 2),
+                "unrealized_pnl": round((balance - self.baseline_equity - self._cumulative()), 2) if (balance is not None and self.open_trade) else 0.0,
                 "last_check": datetime.now(timezone.utc).isoformat(),
             }, open(self.status_file, "w"), indent=2, default=str)
         except Exception as e:

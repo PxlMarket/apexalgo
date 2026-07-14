@@ -51,6 +51,19 @@ else:
     except Exception:
         pass
 
+# Wall key: a long random token that lets the read-only wallpaper view load
+# without a login (so a desktop wallpaper app can show it). Stored in a file.
+WALL_KEY_FILE = os.environ.get("APEXALGO_WALL_KEY_FILE", "/root/apexalgo/wall_key")
+if os.path.exists(WALL_KEY_FILE):
+    WALL_KEY = open(WALL_KEY_FILE).read().strip()
+else:
+    WALL_KEY = secrets.token_urlsafe(24)
+    try:
+        open(WALL_KEY_FILE, "w").write(WALL_KEY)
+        os.chmod(WALL_KEY_FILE, 0o600)
+    except Exception:
+        pass
+
 NAME_RE = re.compile(r"^[a-z0-9\-]+$")
 
 
@@ -282,6 +295,8 @@ def api_status():
     merged = []
     for name, cfg in configs.items():
         s = statuses.get(name, {})
+        _st = compute_stats(name)
+        _dd = _st["max_drawdown"] if (_st and _st.get("trades")) else 0
         merged.append({
             "name": name, "instrument": cfg.get("instrument"),
             "account_id": cfg.get("account_id"),
@@ -290,7 +305,7 @@ def api_status():
             "params": cfg.get("params", {}),
             "connected": s.get("connected"), "balance": s.get("balance"),
             "daily_pnl": s.get("daily_pnl"), "cumulative_pnl": s.get("cumulative_pnl"),
-            "max_drawdown_pct": s.get("max_drawdown_pct"),
+            "max_drawdown_pct": _dd,
             "open_trade": s.get("open_trade"), "killed": s.get("killed"),
             "unrealized_pnl": s.get("unrealized_pnl", 0),
             "paused": os.path.exists(pause_file(name)),
@@ -1101,6 +1116,318 @@ def strategy_detail(name):
         abort(404)
     return render_template_string(DETAIL_PAGE, name=name)
 
+
+
+
+
+WALL_PAGE = r"""
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ApexAlgo — Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<style>
+:root{
+  --bg-a:#12141a; --bg-b:#080909;
+  --panel:#16181c;
+  --hair:rgba(255,255,255,.07);
+  --text:#EDEEF0; --val:#CDD1D6; --dim:#8B8F96; --mut:#5B5F66;
+  --green:#3ECF8E; --red:#FF5C5C; --amber:#E0A63E; --grey:#8D8D95;
+  --tile-min:340px; --row-min:250px; --gap:14px; --pad:18px;
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;height:100%;overflow:auto;
+  background:radial-gradient(120% 140% at 50% -10%, var(--bg-a) 0%, var(--bg-b) 62%);
+  font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+}
+html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
+
+.grid{
+  min-height:100vh;min-height:100dvh;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(var(--tile-min),1fr));
+  grid-auto-rows:minmax(var(--row-min),1fr);
+  align-content:stretch;
+  gap:var(--gap);
+  padding:var(--pad);
+}
+
+.panel{
+  container-type:inline-size;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,0) 44%),
+    var(--panel);
+  border:1px solid var(--hair);
+  border-radius:14px;
+  padding:20px 22px 18px;
+  display:flex;flex-direction:column;min-height:0;min-width:0;
+  box-shadow:0 12px 26px rgba(0,0,0,.32);
+  transition:filter .4s ease;
+  animation:panelIn .5s ease;
+}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
+.panel[data-state="stopped"],
+.panel[data-state="killed"],
+.panel[data-state="disconnected"]{filter:saturate(.75);opacity:.74}
+
+.phead{display:flex;align-items:baseline;gap:10px;min-width:0}
+.pname{
+  font-size:clamp(14px,2cqw,20px);font-weight:600;color:var(--text);
+  letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
+}
+.pbadge{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;white-space:nowrap;flex:none}
+.pdot{width:7px;height:7px;border-radius:50%;flex:none}
+.pmeta{
+  font-size:11.5px;color:var(--mut);margin:5px 0 0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.headline{
+  font-size:clamp(26px,5cqw,46px);font-weight:300;letter-spacing:-.02em;line-height:1;
+  margin-top:16px;font-variant-numeric:tabular-nums;transition:color .4s;
+}
+.hlabel{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:6px 0 14px}
+
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px 18px;padding:13px 0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+.srow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;min-width:0}
+.srow .k{font-size:11px;color:var(--mut);white-space:nowrap}
+.srow .v{font-size:12.5px;color:var(--val);font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .4s}
+
+.chartwrap{flex:1;min-height:40px;position:relative;margin-top:12px}
+.chartwrap canvas{position:absolute;inset:0;width:100% !important;height:100% !important}
+
+.pos{color:var(--green)}
+.neg{color:var(--red)}
+
+.demo{
+  position:fixed;right:14px;bottom:10px;font-size:10.5px;letter-spacing:.06em;
+  color:var(--mut);opacity:.6;
+}
+</style>
+</head>
+<body>
+
+<main class="grid" id="grid"></main>
+
+<script>
+/* ============ config / theme ============ */
+const REFRESH_MS = 15000;
+const KEY = "{{key}}";  // injected by Flask
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const GREEN = cssVar('--green'), RED = cssVar('--red'), AMBER = cssVar('--amber'), GREY = cssVar('--grey');
+const STATUS_COLOR = { running: GREEN, paused: AMBER, stopped: GREY, killed: RED, disconnected: RED };
+
+function statusOf(s){
+  if (!s.enabled) return 'stopped';
+  if (s.killed) return 'killed';
+  if (s.paused) return 'paused';
+  if (s.connected === false) return 'disconnected';
+  return 'running';
+}
+
+/* ============ formatting ============ */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtPnl = v => { v = v || 0; return v === 0 ? '+£0.00' : (v > 0 ? '+£' : '−£') + Math.abs(v).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2}); };
+const fmtBal = v => v == null ? '–' : '£' + (+v).toLocaleString('en-GB', {maximumFractionDigits:0});
+const cls = v => (v || 0) < 0 ? 'neg' : 'pos';
+const pct1 = v => v == null ? '–' : (+v).toFixed(1) + '%';
+
+/* ============ equity mini-chart (Chart.js) ============ */
+const charts = new Map();
+function hexToRgba(hex, a){
+  const h = hex.replace('#','');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+function dynamicGradient(ctx){
+  const { chartArea } = ctx.chart;
+  if (!chartArea) return;
+  const color = ctx.chart.data.datasets[0].borderColor;
+  const g = ctx.chart.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+  g.addColorStop(0, hexToRgba(color, .24));
+  g.addColorStop(1, hexToRgba(color, 0));
+  return g;
+}
+function makeChart(canvas, data, color){
+  return new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels: data.map((_, i) => i), datasets: [{
+      data, borderColor: color, borderWidth: 1.6, pointRadius: 0, tension: .25,
+      fill: true, backgroundColor: dynamicGradient
+    }]},
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, events: [],
+      layout: { padding: 0 },
+      scales: { x: { display: false }, y: { display: false } },
+      plugins: { legend: { display: false }, tooltip: { enabled: false } }
+    }
+  });
+}
+
+/* ============ panel DOM ============ */
+function skeleton(name){
+  return `<div class="panel" data-name="${esc(name)}">
+    <div class="phead">
+      <span class="pname" data-f="name"></span>
+      <span class="pbadge" data-f="badge"><span class="pdot" data-f="dot"></span><span data-f="statustext"></span></span>
+    </div>
+    <div class="pmeta" data-f="meta"></div>
+    <div class="headline" data-f="daily"></div>
+    <div class="hlabel">daily P&amp;L</div>
+    <div class="stats">
+      <div class="srow"><span class="k">balance</span><span class="v" data-f="balance"></span></div>
+      <div class="srow"><span class="k">unrealized</span><span class="v" data-f="unrealized"></span></div>
+      <div class="srow"><span class="k">total p&amp;l</span><span class="v" data-f="total"></span></div>
+      <div class="srow"><span class="k">win rate</span><span class="v" data-f="winrate"></span></div>
+      <div class="srow"><span class="k">profit factor</span><span class="v" data-f="pf"></span></div>
+      <div class="srow"><span class="k">max dd</span><span class="v" data-f="dd"></span></div>
+      <div class="srow"><span class="k">trades</span><span class="v" data-f="trades"></span></div>
+      <div class="srow"></div>
+    </div>
+    <div class="chartwrap"><canvas></canvas></div>
+  </div>`;
+}
+function setStat(el, key, val, extraCls){
+  const n = el.querySelector('[data-f=' + key + ']');
+  n.textContent = val;
+  n.className = 'v' + (extraCls ? ' ' + extraCls : '');
+}
+function paint(el, s){
+  const st = statusOf(s), color = STATUS_COLOR[st];
+  el.dataset.state = st;
+  el.querySelector('[data-f=name]').textContent = s.name;
+  el.querySelector('[data-f=badge]').style.color = color;
+  el.querySelector('[data-f=dot]').style.background = color;
+  el.querySelector('[data-f=statustext]').textContent = st;
+
+  const ot = s.open_trade;
+  const posTxt = ot ? `${ot.direction} ${ot.units}u @ ${(+ot.entry).toFixed(2)}` : 'flat';
+  const posCls = ot ? (ot.direction === 'SHORT' ? 'neg' : 'pos') : '';
+  el.querySelector('[data-f=meta]').innerHTML =
+    `${esc(s.instrument)} · risk ${(s.risk_pct * 100).toFixed(2)}% · <span class="${posCls}">${esc(posTxt)}</span>`;
+
+  const daily = s.daily_pnl || 0;
+  const dEl = el.querySelector('[data-f=daily]');
+  dEl.textContent = fmtPnl(daily);
+  dEl.className = 'headline ' + cls(daily);
+
+  setStat(el, 'balance', fmtBal(s.balance));
+  setStat(el, 'unrealized', fmtPnl(s.unrealized_pnl), cls(s.unrealized_pnl));
+  setStat(el, 'total', fmtPnl(s.total_pnl), cls(s.total_pnl));
+  setStat(el, 'winrate', s.win_rate == null ? '–' : Math.round(s.win_rate) + '%');
+  setStat(el, 'pf', s.profit_factor == null ? '–' : (+s.profit_factor).toFixed(2));
+  setStat(el, 'dd', pct1(s.max_drawdown));
+  setStat(el, 'trades', s.trades ?? '–');
+
+  const eq = (s.equity || []).map(p => typeof p === 'number' ? p : p.v).filter(v => v != null);
+  const lineColor = daily < 0 ? RED : GREEN;
+  if (eq.length > 1){
+    let ch = charts.get(s.name);
+    if (!ch){
+      ch = makeChart(el.querySelector('canvas'), eq, lineColor);
+      charts.set(s.name, ch);
+    } else {
+      ch.data.labels = eq.map((_, i) => i);
+      ch.data.datasets[0].data = eq;
+      ch.data.datasets[0].borderColor = lineColor;
+      ch.update('none');
+    }
+  }
+}
+
+/* ============ render loop ============ */
+function renderAll(list){
+  const grid = document.getElementById('grid');
+  const seen = new Set();
+  list.forEach(s => {
+    seen.add(s.name);
+    let el = grid.querySelector('.panel[data-name="' + CSS.escape(s.name) + '"]');
+    if (!el){
+      grid.insertAdjacentHTML('beforeend', skeleton(s.name));
+      el = grid.lastElementChild;
+    }
+    paint(el, s);
+  });
+  [...grid.querySelectorAll('.panel')].forEach(el => {
+    if (!seen.has(el.dataset.name)){
+      const c = charts.get(el.dataset.name); if (c) c.destroy();
+      charts.delete(el.dataset.name);
+      el.remove();
+    }
+  });
+}
+
+let loading = false;
+async function load(){
+  if (loading) return; loading = true;
+  let data;
+  try {
+    const r = await fetch('/api/wall?key=' + encodeURIComponent(KEY));
+    if (!r.ok) throw new Error(String(r.status));
+    data = await r.json();
+  } catch (e) {
+    loading = false; return;
+  } finally { loading = false; }
+  renderAll(data.strategies || []);
+}
+
+load();
+setInterval(load, REFRESH_MS);
+</script>
+
+
+</body></html>
+"""
+
+
+def _wall_authed():
+    return request.args.get("key") == WALL_KEY
+
+
+@app.route("/api/wall")
+def api_wall():
+    if not _wall_authed():
+        abort(403)
+    configs = read_configs()
+    statuses = read_statuses()
+    out = []
+    for name, cfg in sorted(configs.items()):
+        live = statuses.get(name, {})
+        st = compute_stats(name)
+        panel = {
+            "name": name,
+            "instrument": cfg.get("instrument"),
+            "risk_pct": cfg.get("risk_pct"),
+            "enabled": cfg.get("enabled", False),
+            "connected": live.get("connected"),
+            "paused": os.path.exists(pause_file(name)),
+            "killed": live.get("killed"),
+            "stale_seconds": live.get("stale_seconds"),
+            "balance": live.get("balance"),
+            "daily_pnl": live.get("daily_pnl"),
+            "unrealized_pnl": live.get("unrealized_pnl", 0),
+            "open_trade": live.get("open_trade"),
+            "trades": 0, "win_rate": None, "profit_factor": None,
+            "total_pnl": 0, "max_drawdown": 0, "equity": [],
+        }
+        if st and st.get("trades"):
+            panel.update({
+                "trades": st["trades"], "win_rate": st["win_rate"],
+                "profit_factor": st["profit_factor"], "total_pnl": st["total_pnl"],
+                "max_drawdown": st["max_drawdown"], "equity": st["equity"],
+            })
+        out.append(panel)
+    return jsonify({"strategies": out})
+
+
+@app.route("/wall")
+def wall():
+    if not _wall_authed():
+        return "Forbidden. Append ?key=YOUR_WALL_KEY to the URL.", 403
+    return render_template_string(WALL_PAGE, key=WALL_KEY)
 
 
 @app.route("/")

@@ -37,3 +37,5 @@ apexalgo/dash_secret
 apexalgo/__pycache__/
 apexalgo/strategies/__pycache__/
 apexalgo/*.pyc
+
+apexalgo/wall_key

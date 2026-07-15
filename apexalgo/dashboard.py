@@ -1121,51 +1121,89 @@ def strategy_detail(name):
 
 
 WALL_PAGE = r"""
-<html lang="en"><head>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ApexAlgo — Monitor</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-
 <style>
 :root{
-  --bg-a:#12141a; --bg-b:#080909;
+  --bg-a:#1b2530; --bg-b:#060708;
   --panel:#16181c;
   --hair:rgba(255,255,255,.07);
   --text:#EDEEF0; --val:#CDD1D6; --dim:#8B8F96; --mut:#5B5F66;
   --green:#3ECF8E; --red:#FF5C5C; --amber:#E0A63E; --grey:#8D8D95;
-  --tile-min:340px; --row-min:250px; --gap:14px; --pad:18px;
+  --hud:#5EC8FF; /* ambient background HUD accent only — never used for data/status */
+  --tile-width:400px; --gap:32px;
+  --icon-gutter:150px; /* clear strip reserved for desktop icons (left edge); set 0 to disable, or move to the right/bottom by editing .grid padding below */
 }
 *{box-sizing:border-box}
 html,body{
   margin:0;height:100%;overflow:auto;
-  background:radial-gradient(120% 140% at 50% -10%, var(--bg-a) 0%, var(--bg-b) 62%);
+  background:
+    radial-gradient(34% 34% at 50% 50%, rgba(94,200,255,.06) 0%, rgba(94,200,255,0) 100%),
+    radial-gradient(62% 62% at 50% 50%, var(--bg-a) 0%, var(--bg-b) 76%);
+  background-attachment:fixed;
   font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased;
   user-select:none;
 }
 html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 
+/* ---- ambient background chrome: subtle sci-fi HUD dressing, decorative only ---- */
+.hud{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.hud-grid{
+  position:absolute;inset:-10%;
+  background-image:
+    linear-gradient(rgba(94,200,255,.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(94,200,255,.06) 1px, transparent 1px);
+  background-size:54px 54px;
+  -webkit-mask-image:radial-gradient(60% 60% at 50% 50%, #000 30%, transparent 80%);
+  mask-image:radial-gradient(60% 60% at 50% 50%, #000 30%, transparent 80%);
+}
+.hud-rings{
+  position:absolute;top:50%;left:50%;width:min(82vw,82vh);height:min(82vw,82vh);
+  transform:translate(-50%,-50%);
+}
+.hud-rings circle{fill:none;stroke:var(--hud)}
+.hud-rings .r1{opacity:.07}
+.hud-rings .r2{opacity:.10}
+.hud-rings .ticks{opacity:.12}
+.hud-rings .arc{opacity:.34;animation:hudspin 160s linear infinite;transform-origin:400px 400px}
+@keyframes hudspin{to{transform:rotate(360deg)}}
+.hud-corner{position:fixed;width:44px;height:44px;opacity:.2;border:0 solid var(--hud)}
+.hud-corner.tl{top:20px;left:20px;border-width:1.5px 0 0 1.5px}
+.hud-corner.tr{top:20px;right:20px;border-width:1.5px 1.5px 0 0}
+.hud-corner.bl{bottom:20px;left:20px;border-width:0 0 1.5px 1.5px}
+.hud-corner.br{bottom:20px;right:20px;border-width:0 1.5px 1.5px 0}
+
 .grid{
+  position:relative;z-index:1;
   min-height:100vh;min-height:100dvh;
-  display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(var(--tile-min),1fr));
-  grid-auto-rows:minmax(var(--row-min),1fr);
-  align-content:stretch;
+  box-sizing:border-box;
+  display:flex;
+  flex-flow:row wrap;
+  align-items:flex-start;         /* panels size to their own content — never stretch to row height */
+  align-content:safe center;      /* centers the cluster; falls back to top if content ever overflows, so it stays scrollable */
+  justify-content:safe center;
   gap:var(--gap);
-  padding:var(--pad);
+  padding:8vh 6vw 8vh calc(6vw + var(--icon-gutter));
 }
 
 .panel{
-  container-type:inline-size;
+  width:var(--tile-width);
+  flex:0 0 var(--tile-width);
   background:
-    linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,0) 44%),
-    var(--panel);
-  border:1px solid var(--hair);
-  border-radius:14px;
-  padding:20px 22px 18px;
-  display:flex;flex-direction:column;min-height:0;min-width:0;
-  box-shadow:0 12px 26px rgba(0,0,0,.32);
+    linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0) 44%),
+    rgba(22,24,28,.74);
+  backdrop-filter:blur(22px) saturate(1.15);
+  -webkit-backdrop-filter:blur(22px) saturate(1.15);
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:18px;
+  padding:22px 24px 20px;
+  display:flex;flex-direction:column;min-width:0;
+  box-shadow:0 24px 48px -16px rgba(0,0,0,.55), 0 2px 0 rgba(255,255,255,.02) inset;
   transition:filter .4s ease;
   animation:panelIn .5s ease;
 }
@@ -1176,7 +1214,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 
 .phead{display:flex;align-items:baseline;gap:10px;min-width:0}
 .pname{
-  font-size:clamp(14px,2cqw,20px);font-weight:600;color:var(--text);
+  font-size:15px;font-weight:600;color:var(--text);
   letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
 }
 .pbadge{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;white-space:nowrap;flex:none}
@@ -1186,8 +1224,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .headline{
-  font-size:clamp(26px,5cqw,46px);font-weight:300;letter-spacing:-.02em;line-height:1;
-  margin-top:16px;font-variant-numeric:tabular-nums;transition:color .4s;
+  font-size:34px;font-weight:300;letter-spacing:-.02em;line-height:1;
+  margin-top:18px;font-variant-numeric:tabular-nums;transition:color .4s;
 }
 .hlabel{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:6px 0 14px}
 
@@ -1196,26 +1234,32 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 .srow .k{font-size:11px;color:var(--mut);white-space:nowrap}
 .srow .v{font-size:12.5px;color:var(--val);font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .4s}
 
-.chartwrap{flex:1;min-height:40px;position:relative;margin-top:12px}
+.chartwrap{height:86px;flex:none;position:relative;margin-top:16px}
 .chartwrap canvas{position:absolute;inset:0;width:100% !important;height:100% !important}
 
 .pos{color:var(--green)}
 .neg{color:var(--red)}
-
-.demo{
-  position:fixed;right:14px;bottom:10px;font-size:10.5px;letter-spacing:.06em;
-  color:var(--mut);opacity:.6;
-}
 </style>
 </head>
 <body>
 
+<div class="hud" aria-hidden="true">
+  <div class="hud-grid"></div>
+  <svg class="hud-rings" viewBox="0 0 800 800">
+    <circle class="r1" cx="400" cy="400" r="368" stroke-width="1"></circle>
+    <circle class="r2" cx="400" cy="400" r="300" stroke-width="1"></circle>
+    <circle class="ticks" cx="400" cy="400" r="300" stroke-width="9" stroke-dasharray="1.5 13"></circle>
+    <circle class="arc" cx="400" cy="400" r="368" stroke-width="2" stroke-linecap="round" stroke-dasharray="160 2200"></circle>
+  </svg>
+  <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
+  <span class="hud-corner bl"></span><span class="hud-corner br"></span>
+</div>
 <main class="grid" id="grid"></main>
 
 <script>
 /* ============ config / theme ============ */
-const REFRESH_MS = 15000;
 const KEY = "{{key}}";  // injected by Flask
+const REFRESH_MS = 15000;
 const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const GREEN = cssVar('--green'), RED = cssVar('--red'), AMBER = cssVar('--amber'), GREY = cssVar('--grey');
 const STATUS_COLOR = { running: GREEN, paused: AMBER, stopped: GREY, killed: RED, disconnected: RED };
@@ -1377,9 +1421,8 @@ async function load(){
 load();
 setInterval(load, REFRESH_MS);
 </script>
-
-
-</body></html>
+</body>
+</html>
 """
 
 

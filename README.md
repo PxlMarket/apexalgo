@@ -18,6 +18,9 @@ records and this repo's git history.
   slippage, financing, train/validation/locked-holdout split) before it goes live.
 - Controlled from a web dashboard: add, stop, pause, edit, and delete strategies, and view
   per-strategy stats and equity curves.
+- Served over HTTPS on its own domain (Caddy reverse proxy, auto-renewing certificate, raw port
+  closed to the public), with a read-only "wallpaper" view that shows live strategy state on a
+  desktop background.
 
 ## Current live strategies
 
@@ -57,10 +60,17 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. Strategy search complete (80 tested, 3 survivors). Live system
-rebuilt into the multi-account production line with dashboard controls. Outstanding: a domain and
-HTTPS for the dashboard, and accumulating clean live trades on the new build to judge live against
-backtest.
+Live and forward-testing on demo. Strategy search complete (80 tested, 3 survivors). The live
+system is rebuilt into the multi-account production line with dashboard controls, now served over
+HTTPS on its own domain with the raw port closed, plus a read-only wallpaper view and drawdown
+reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`).
+
+The infrastructure is done. Whether the strategies make money live is not yet settled, and this
+README won't pretend otherwise. Live results so far are a losing streak (SPX several losses in a
+row, NAS one, Dow not yet traded) that is still within normal variance for low-win-rate ORB
+strategies on a small sample, neither a proven problem nor a proven edge. The honest test is 25-30
+clean live trades before judging live against backtest. Outstanding: rotate the Oanda API token,
+and accumulate those trades.
 
 ## A note on the earlier files
 

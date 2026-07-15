@@ -58,8 +58,8 @@ Ran 47 strategies total through the honest engine across four batches.
   profit factor below 1.0. His "74% win rate" claim was exposed: even the high-win-rate
   low-target version still lost money (lots of small wins wiped out by occasional big losses).
 
-**Final tally: 47 strategies tested, 2 survivors.** A ~4% hit rate, which is completely
-normal for honest research.
+**Tally at this stage: 47 strategies tested, 2 survivors.** A ~4% hit rate, which is completely
+normal for honest research. (The search later continued to 80 tested / 3 survivors — see Phase 5.)
 
 **The two winners — NY Open ORB (Zarattini style):**
 - At 09:30 New York time, the first 15-minute candle sets an "opening range" (its high/low)
@@ -178,6 +178,121 @@ take oversized trades that blow the risk budget.
 - The live forward-test effectively restarts now that the bot finally executes the strategy
   correctly. Need ~25-30 clean trades before judging whether live matches backtest.
 
+---
+
+## PHASE 5 — Extending the strategy search (80 tested, 3 survivors)
+*(1-3 July 2026)*
+
+With the two ORB survivors already live, I kept running new ideas through the honest engine
+instead of stopping at 47.
+
+- **Regime-aware custom batch (9 strategies):** dollar-to-gold lead-lag, volatility fade,
+  turn-of-month, gap continuation, a volatility-scaled ORB. Zero survivors. The dollar-to-gold
+  "lead" turned out to be contemporaneous, not a real lead, so there was nothing to trade. The
+  vol-scaled ORB passed walk-forward on one instrument but got killed by a 122% drawdown.
+- **Momentum batch, four instruments (16 strategies):** London-open ORB, prior-day break,
+  acceleration, pullback-in-trend. All dead, drawdowns from 158% to 2271%. The one useful result:
+  the London-open ORB died on NAS and SPX, the exact instruments where the New York-open ORB
+  works. That proved the edge is specifically the **US cash open**, not opening-range breakouts in
+  general.
+- **US-index extension (3 July):** tested the NY-open ORB on US30 (Dow) and US2000 (Russell) plus
+  a volume filter. Every US index made money, so the edge generalises, but all failed the 25%
+  drawdown bar at full risk. A risk sweep showed profit factor is invariant to risk while drawdown
+  scales with it, so the question was whether any could be sized down enough to survive. Only the
+  Dow could: 0.25% risk, 5R target, profit factor around 3 and sub-4% drawdown on the locked
+  holdout — but on only ~101 trades with a ~10% win rate, meaning roughly ten winners carried the
+  whole thing.
+- **Final tally: 80 strategies tested across eight batches, three survivors** — NAS100 and SPX500
+  ORB with decent confidence, US30 (Dow) ORB flagged low-confidence and live only to forward-test.
+- **Engine performance:** while re-running batches for clean saved outputs, the league table hung
+  for hours because the engine built a fresh pandas row object on every bar. I rewrote it to
+  lightweight row tuples ("FastFrame"), verified byte-for-byte identical output, ~14x faster. A
+  second hang from per-date pandas lookups in the prior-day-break strategy was vectorised. Both
+  engine problems, not strategy problems; the numbers were unchanged.
+- **Security:** found and revoked a leaked Oanda token, regenerated it, and scrubbed it from the
+  git history rather than just deleting the file. The whole point of the repo is that it can't be
+  faked, so a credential sitting in the history isn't acceptable.
+
+---
+
+## PHASE 6 — The multi-account rebuild
+*(4-5 July 2026)*
+
+The old setup was two hardcoded services (`nasbot`, `spxbot`) sharing one £10,000 demo account.
+Two problems: both risking a percentage of the same balance meant they could compound losses
+against each other, and two strategies on one account doesn't scale to the ten or fifteen I might
+eventually run. I rebuilt it into a config-driven, multi-account production line.
+
+- Created Oanda demo sub-accounts (v20, GBP) and mapped them: main kept empty as a "graduation"
+  account, then one each for NAS, SPX, Dow, plus a spare.
+- Split the single-file bot into parts with one job each: a **broker** (Oanda calls, scoped to one
+  account), the **strategy** as pure signal logic with a registry so new types plug in, a
+  **runner** (risk sizing, orders, state, kill switches, and the universal risk gates now applied
+  to every strategy), and a **manager** that runs every enabled config in the folder as its own
+  thread.
+- Verified the ORB signal matched the old bot exactly, and tested the full entry-to-close cycle
+  against a mock broker so no real orders went out.
+- Stopped and disabled the old services, took a final snapshot of the old account (42 trades, the
+  endpoint of the dev phase), and brought the new system up with three strategies on their own
+  sub-accounts at their validated risk, not the 2% the old bots had drifted to. Treated as a fresh
+  forward-test start; the old record is documented as the dev/debugging phase, not carried forward.
+- **Universal risk gates** (in the runner, applied to every strategy): skip the trade if the
+  risk-based size rounds below one unit (the same fix that stopped oversized live trades in Bug 5),
+  cap size by available margin, and reject a stop too tight relative to price.
+
+---
+
+## PHASE 7 — Infrastructure: dashboard, HTTPS, wall
+*(5-15 July 2026)*
+
+With the engine and the trading system done, the remaining work was making it controllable,
+secure, and visible.
+
+- **Dashboard (5 July):** a Flask app with a per-strategy status view, hashed master-password
+  login, and full controls (add via a self-building form, stop, pause, edit, delete), with editing
+  and stopping blocked while a trade is open. Per-strategy detail page with stats, equity curve,
+  monthly breakdown and recent trades, all from the trade log. Reads local status/trade-log files,
+  never Oanda. Runs as a systemd service alongside the manager.
+- **Redesign (8 July):** rebuilt the dashboard UI in Claude Design and wired the export back to the
+  real Flask endpoints, stripping demo preview data and fixing field-name mismatches. Plain
+  HTML/CSS/JS, Chart.js from a CDN, no framework.
+- **Drawdown-consistency fix (9 July):** the cards, the detail page and the kill switch were
+  measuring drawdown differently (live NAV vs closed-trade), so a strategy's number could disagree
+  with itself. Made every *displayed* drawdown use the closed-trade `compute_stats` figure, the
+  same calculation the backtest uses, so display matches backtest. The kill switch still uses live
+  NAV drawdown internally, because stopping a strategy needs the real-account number including any
+  open position.
+- **HTTPS + domain (6 July):** bought `<dashboard-domain>` (GoDaddy), pointed an A record at
+  the VPS, and put Caddy in front as a reverse proxy with an auto-renewing Let's Encrypt
+  certificate. Closed port 8090 to the public in the Hetzner firewall so the only way in is Caddy
+  on 443.
+- **Wallpaper wall view (11-15 July):** a read-only `/wall` route with URL-key auth and no login,
+  for a desktop-background app to load. Reads the same status/trade-log files, never Oanda. Later
+  polished into a proper wallpaper (centred band, room for desktop icons) and given a live clock
+  and a price ticker. The ticker pulls quotes from Twelve Data through a server-side proxy route so
+  the API key stays on the VPS, cached to respect the free tier, and is deliberately cosmetic and
+  outside the trading path.
+
+---
+
+## WHERE THINGS STAND (as of 15 July 2026)
+
+- Strategy search complete: 80 tested, 3 survivors, all documented with reproducible notebooks.
+- The live system is a config-driven multi-account production line: per-strategy isolation,
+  universal risk gates, a control dashboard behind a login, HTTPS on a real domain with the raw
+  port closed, a read-only wallpaper view, and drawdown reported consistently against the backtest.
+- Three strategies live and forward-testing on their own sub-accounts from a clean start.
+- **Live results so far are a bad run:** SPX ~6 losses in a row, NAS 1 loss, Dow not yet traded.
+  This is a tiny sample on strategies with known low win rates (the Dow survivor is ~ten winners
+  carrying ~101 trades), so it sits within normal variance and is not a proven problem. The honest
+  line: if it's still zero wins by 25-30 trades, investigate whether the live edge is real (fills,
+  timing, spread, live-vs-backtest match). Until then it's variance, and I'm not panic-tuning a
+  validated strategy off six trades.
+- The infrastructure is done and good. Whether the strategies actually make money live is still
+  open, and the polish is not evidence that the edge works.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -196,5 +311,6 @@ take oversized trades that blow the risk budget.
   account may be too small for NAS, or it needs a broker with smaller contract sizes.
 - The IBS strategy idea isn't dead forever — it failed on trade frequency, could be revisited
   as a multi-instrument portfolio later.
-- Optional: Discord command listener (!status / !pause), per-strategy dashboard view, HTTPS
-  on the dashboard before showing buyers.
+- Rotate the Oanda API token now the visible work is done.
+- Optional: a Discord command listener (!status / !pause). The per-strategy dashboard view and
+  HTTPS on the dashboard are both done.

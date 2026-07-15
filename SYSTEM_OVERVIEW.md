@@ -53,7 +53,15 @@ restarts. This is the "production line": the folder is the source of truth for w
 
 **`dashboard.py`** — A Flask web app. Read-only status view plus login-protected controls (add,
 stop, pause, edit, delete) and a per-strategy detail page with full stats and charts. Reads the
-runners' status and trade-log files; never talks to Oanda itself.
+runners' status and trade-log files; never talks to Oanda itself. It also serves a read-only
+**wallpaper view** at `/wall?key=<token>`: a stripped-down, controls-free page with URL-key auth
+and no login, so a desktop-background app can load it without a password. The wall carries a live
+clock and a small price ticker (the ticker pulls quotes from Twelve Data through a server-side
+proxy route so the API key stays on the VPS; it is cosmetic and outside the trading path). One
+consistency rule matters here: every *displayed* drawdown (cards, wall, detail page) uses the
+closed-trade figure from `compute_stats`, the same calculation the backtest uses, so what the
+dashboard shows matches what the backtest reported. The kill switch still uses live-NAV drawdown
+internally, because stopping a strategy needs the real-account number including any open position.
 
 **`dash_auth.py`** — Master-password auth for the dashboard. Stores a salted hash, never the
 plaintext.
@@ -97,6 +105,11 @@ Adding a strategy: either drop a JSON file in `configs/`, or use the dashboard's
 account must already exist on Oanda (the system assigns strategies to accounts, it does not create
 them). The manager picks up the change within about fifteen seconds.
 
+Access: the dashboard is served over HTTPS on its own domain. Caddy runs as a reverse proxy in
+front of it (`localhost:8090`), terminates TLS with an auto-renewing Let's Encrypt certificate, and
+is the only thing exposed publicly — the raw dashboard port is closed to the internet in the VPS
+firewall, so the only way in is Caddy on 443.
+
 ## What it deliberately does not do
 
 - No news filter. It was never backtested, and a live-only filter would break the match between
@@ -117,6 +130,11 @@ them). The manager picks up the change within about fifteen seconds.
 
 ## Outstanding
 
-- Domain and HTTPS (Caddy) for the dashboard, then close the raw dashboard port to the public.
-- Rotate the Oanda API token once all work is complete.
-- Accumulate clean live trades on the new system to judge live-vs-backtest on this build.
+Domain, HTTPS (Caddy), the closed public port, the wallpaper view, and the drawdown-consistency
+fix are all done. What's left:
+
+- Rotate the Oanda API token now the visible work is done.
+- Accumulate 25-30 clean live trades on the new system to judge live-vs-backtest on this build. So
+  far it is a losing streak (SPX several in a row, NAS one, Dow not yet traded) that is still within
+  normal variance for low-win-rate ORB on a small sample — not yet a verdict either way, and not
+  something to panic-tune off a handful of trades.

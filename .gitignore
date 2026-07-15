@@ -39,3 +39,5 @@ apexalgo/strategies/__pycache__/
 apexalgo/*.pyc
 
 apexalgo/wall_key
+
+apexalgo/twelvedata_key

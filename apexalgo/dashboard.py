@@ -15,7 +15,10 @@ import os
 import re
 import json
 import glob
+import time
 import secrets
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from functools import wraps
 
@@ -63,6 +66,79 @@ else:
         os.chmod(WALL_KEY_FILE, 0o600)
     except Exception:
         pass
+
+# ---- price ticker (Twelve Data) --------------------------------------------
+# Cosmetic-only: powers the wall's bottom ticker. NOT part of the trading path.
+# Key kept server-side (env or gitignored file), never exposed to the browser.
+# Free tier = 8 API credits/min; each symbol = 1 credit, so keep this list <= 8
+# per fetch. (label shown on the wall, Twelve Data symbol used for the lookup)
+TICKER_SYMBOLS = [
+    ("AAPL", "AAPL"), ("MSFT", "MSFT"), ("NVDA", "NVDA"),
+    ("AMZN", "AMZN"), ("META", "META"),
+    # ETF proxies for the indices you trade (NDX/SPX/DJI are gated on the
+    # Twelve Data free tier). QQQ~Nasdaq-100, SPY~S&P 500, DIA~Dow. Their %
+    # moves track the indices; prices are the ETF prices, not index levels.
+    ("QQQ", "QQQ"), ("SPY", "SPY"), ("DIA", "DIA"),
+]
+TICKER_TTL = 120  # seconds; one fetch per 2 min keeps free-tier usage in budget
+TWELVEDATA_KEY_FILE = os.environ.get(
+    "APEXALGO_TWELVEDATA_KEY_FILE", "/root/apexalgo/twelvedata_key")
+TWELVEDATA_KEY = os.environ.get("APEXALGO_TWELVEDATA_KEY", "")
+if not TWELVEDATA_KEY and os.path.exists(TWELVEDATA_KEY_FILE):
+    TWELVEDATA_KEY = open(TWELVEDATA_KEY_FILE).read().strip()
+
+_ticker_cache = {"ts": 0.0, "quotes": []}
+
+
+def _fetch_twelvedata():
+    """Fetch quotes from Twelve Data. Returns [] if no key / on any problem."""
+    if not TWELVEDATA_KEY:
+        return []
+    syms = ",".join(td for _, td in TICKER_SYMBOLS)
+    url = "https://api.twelvedata.com/quote?" + urllib.parse.urlencode(
+        {"symbol": syms, "apikey": TWELVEDATA_KEY, "dp": 2})
+    req = urllib.request.Request(url, headers={"User-Agent": "apexalgo-wall"})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        raw = json.loads(resp.read().decode())
+    if not isinstance(raw, dict):
+        return []
+    out = []
+    for label, td in TICKER_SYMBOLS:
+        q = raw.get(td)
+        # a single-symbol response comes back flat (not keyed by symbol)
+        if q is None and raw.get("symbol") == td:
+            q = raw
+        if not isinstance(q, dict):
+            continue
+        price = q.get("close")
+        if price is None:
+            continue
+        pct = q.get("percent_change")
+        try:
+            out.append({
+                "symbol": label,
+                "price": round(float(price), 2),
+                "change_pct": round(float(pct), 2) if pct is not None else None,
+            })
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def get_ticker_quotes():
+    """Cached quotes. Serves cache within TTL; serves stale cache on fetch error."""
+    now = time.time()
+    if _ticker_cache["quotes"] and now - _ticker_cache["ts"] < TICKER_TTL:
+        return _ticker_cache["quotes"]
+    try:
+        quotes = _fetch_twelvedata()
+    except Exception:
+        return _ticker_cache["quotes"]
+    if quotes:
+        _ticker_cache["quotes"] = quotes
+        _ticker_cache["ts"] = now
+    return quotes or _ticker_cache["quotes"]
+
 
 NAME_RE = re.compile(r"^[a-z0-9\-]+$")
 
@@ -1188,7 +1264,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
   align-content:safe center;      /* centers the cluster; falls back to top if content ever overflows, so it stays scrollable */
   justify-content:safe center;
   gap:var(--gap);
-  padding:8vh 6vw 8vh calc(6vw + var(--icon-gutter));
+  padding:15vh 6vw 14vh calc(6vw + var(--icon-gutter));
 }
 
 .panel{
@@ -1239,6 +1315,32 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 
 .pos{color:var(--green)}
 .neg{color:var(--red)}
+
+/* ---- centered top clock ---- */
+.clock{
+  position:fixed;top:3.5vh;left:50%;transform:translateX(-50%);
+  z-index:2;text-align:center;pointer-events:none;
+}
+.clock-time{
+  font-size:46px;font-weight:200;letter-spacing:.02em;color:var(--text);
+  font-variant-numeric:tabular-nums;line-height:1;
+}
+.clock-date{
+  font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--dim);margin-top:9px;
+}
+
+/* ---- bottom price ticker ---- */
+.ticker{
+  position:fixed;left:0;right:0;bottom:var(--ticker-bottom,52px);
+  z-index:2;pointer-events:none;
+  display:flex;flex-flow:row nowrap;justify-content:center;align-items:center;
+  gap:26px;padding:0 4vw;overflow:hidden;white-space:nowrap;
+}
+.tick{display:flex;align-items:baseline;gap:8px;flex:none}
+.tick .sym{font-size:12px;font-weight:600;color:var(--val);letter-spacing:.02em}
+.tick .px{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+.tick .chg{font-size:11.5px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -1254,7 +1356,12 @@ html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
   <span class="hud-corner tl"></span><span class="hud-corner tr"></span>
   <span class="hud-corner bl"></span><span class="hud-corner br"></span>
 </div>
+<div class="clock" id="clock">
+  <div class="clock-time" id="clkTime">--:--:--</div>
+  <div class="clock-date" id="clkDate"></div>
+</div>
 <main class="grid" id="grid"></main>
+<div class="ticker" id="ticker"></div>
 
 <script>
 /* ============ config / theme ============ */
@@ -1418,6 +1525,41 @@ async function load(){
   renderAll(data.strategies || []);
 }
 
+/* ============ clock ============ */
+function tick(){
+  const d = new Date();
+  document.getElementById('clkTime').textContent =
+    d.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  document.getElementById('clkDate').textContent =
+    d.toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+}
+
+/* ============ price ticker ============ */
+const TICKER_MS = 60000;
+const fmtChg = v => v == null ? '' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2) + '%';
+async function loadTicker(){
+  let data;
+  try {
+    const r = await fetch('/api/ticker?key=' + encodeURIComponent(KEY));
+    if (!r.ok) throw new Error(String(r.status));
+    data = await r.json();
+  } catch (e) { return; }
+  const q = data.quotes || [];
+  const bar = document.getElementById('ticker');
+  if (!q.length){ bar.innerHTML = ''; return; }
+  bar.innerHTML = q.map(t => {
+    const c = t.change_pct == null ? '' : (t.change_pct < 0 ? 'neg' : 'pos');
+    const px = t.price == null ? '–' : (+t.price).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2});
+    return `<span class="tick"><span class="sym">${esc(t.symbol)}</span>`
+         + `<span class="px">${px}</span>`
+         + `<span class="chg ${c}">${fmtChg(t.change_pct)}</span></span>`;
+  }).join('');
+}
+
+tick();
+setInterval(tick, 1000);
+loadTicker();
+setInterval(loadTicker, TICKER_MS);
 load();
 setInterval(load, REFRESH_MS);
 </script>
@@ -1464,6 +1606,13 @@ def api_wall():
             })
         out.append(panel)
     return jsonify({"strategies": out})
+
+
+@app.route("/api/ticker")
+def api_ticker():
+    if not _wall_authed():
+        abort(403)
+    return jsonify({"quotes": get_ticker_quotes()})
 
 
 @app.route("/wall")

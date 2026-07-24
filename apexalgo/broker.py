@@ -65,7 +65,12 @@ class OandaBroker:
             import oandapyV20
             import oandapyV20.endpoints.accounts as accounts
             env = "practice" if self.practice else "live"
-            self._api = oandapyV20.API(access_token=self.token, environment=env)
+            # (connect, read) timeout on every Oanda request. Without this a call
+            # can block forever if Oanda stops responding mid-request, which parks
+            # the whole runner thread silently (no heartbeat, no error). A timeout
+            # turns that into a normal caught exception so the poll loop keeps going.
+            self._api = oandapyV20.API(access_token=self.token, environment=env,
+                                       request_params={"timeout": (5, 15)})
             r = accounts.AccountSummary(self.account_id)
             self._api.request(r)
             self.connected = True

@@ -63,14 +63,27 @@ never actually validated.
 Live and forward-testing on demo. Strategy search complete (80 tested, 3 survivors). The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
 HTTPS on its own domain with the raw port closed, plus a read-only wallpaper view and drawdown
-reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`).
+reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`). Runners have request
+timeouts and a manager watchdog that restarts dead threads and alerts on stuck ones.
 
-The infrastructure is done. Whether the strategies make money live is not yet settled, and this
-README won't pretend otherwise. Live results so far are a losing streak (SPX several losses in a
-row, NAS one, Dow not yet traded) that is still within normal variance for low-win-rate ORB
-strategies on a small sample, neither a proven problem nor a proven edge. The honest test is 25-30
-clean live trades before judging live against backtest. Outstanding: rotate the Oanda API token,
-and accumulate those trades.
+The infrastructure is done. Whether the strategies make money live is not settled, and so far the
+answer is not encouraging. As of 1 August 2026 the live record is **15 trades, 0 wins**: SPX 0/12
+(−£1,121, 11.2% drawdown), NAS 0/3 (−£206.89), Dow 0 trades. These are deliberately low-win-rate
+strategies (10R target, implied win rates around 14-18%), so a zero-win run of this length has
+roughly a 9.5% chance of occurring even with a real edge, which is unlucky rather than damning and
+sits above the 5% threshold where the streak would itself be evidence of a problem. That threshold
+arrives at about 21 trades for SPX, so the planned 25-30 trade review is roughly the right place to
+judge it, and the settings are not being touched before then.
+
+Two execution questions are open and matter more than the streak: whether a duplicate same-day
+entry appears in the SPX trade log (the spec is one trade per day), and whether logged entry prices
+are signal prices rather than actual fills. Either would mean part of the sample is not the
+strategy that was validated.
+
+Separately, Dow has taken no trades at all, and that is not a bug: at 0.25% risk on a £10,000
+account the under-1-unit gate correctly refuses every trade, because US30's opening range is
+routinely far wider than the ~31-point stop that would let a single unit fit the risk budget. The
+honest conclusion is that this survivor may not be sizeable on a retail-sized account.
 
 ## A note on the earlier files
 

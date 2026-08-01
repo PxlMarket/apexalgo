@@ -293,6 +293,94 @@ secure, and visible.
 
 ---
 
+---
+
+## PHASE 8 — Live operation: incidents, hardening, and the first honest results
+*(17 July - 1 August 2026)*
+
+### The Dow "removed account" scare (17-18 July)
+A notification claimed the Dow account had been removed, and the dashboard showed `dow-orb` stale.
+Diagnosis took three attempts and two of them were wrong:
+- **Not removed.** Querying Oanda's `/v3/accounts` listed all five sub-accounts including `-004`.
+- **Not the outage.** An Oanda outage (Cloudflare 504, their error page dumped into journald) was
+  found in the logs at 22:34 and assumed to be the cause, but the runner had gone silent at 09:20,
+  thirteen hours earlier, and both other runners rode through the outage fine.
+- **Actual state:** the thread went quiet with no error and no traceback, config still enabled,
+  thread slot still occupied. That is a hang, not a crash. **The specific cause is unknown** and
+  cannot be recovered, because a hang logs nothing. A restart brought it straight back.
+
+The notification never reconciled with any evidence and is treated as suspect.
+
+### Hardening: request timeouts + manager watchdog (24 July)
+The failure mode mattered more than the incident: a runner can stop working and nothing notices.
+Harmless on Dow, which holds no positions; not harmless on a strategy holding an open trade, where
+a silent stop means no close detection, no NY-close liquidation and no kill switch.
+- **Timeout:** every Oanda request now carries a (5, 15) second connect/read timeout on the API
+  client. A stalled request raises instead of blocking, is caught by the existing per-method
+  handlers, and the poll loop continues.
+- **Watchdog:** the manager checks runner health before every scan. Dead thread → dropped and
+  recreated from config on the next scan (state reloads from disk), with an alert. Alive but
+  heartbeat over three minutes stale → loud alert but deliberately **no** auto-restart, since
+  Python cannot kill a live thread and two runners on one account is worse than one stuck runner.
+  A normal broker outage does not false-alarm, because the status file is still written each poll
+  while disconnected.
+
+### Token rotation (24 July)
+Rotated at last, having leaked into chat again while pasting a config during the Dow debugging.
+Old token revoked and regenerated, rewritten into the three live configs and the two retired ones,
+verified absent afterwards, all three runners reconnected clean. Rule reinforced: never paste a
+whole config when debugging, redact the token first.
+
+### Dow takes no trades — a sizing limit, not a bug (24 July)
+Investigated expecting a bug, found a structural problem. The logs show `dow-orb` setting its
+opening range correctly every session and then skipping for one reason only: the stop is too wide
+for one unit to fit the risk budget (observed skips at 270.4, 141.6 and 62.0 points). At 0.25% risk
+on £10,000 the budget is £25, and one unit of US30 moves about a dollar per point, so the stop must
+be under roughly 31 points before a single unit fits. Dow's ranges are routinely four to nine times
+that. **The under-1-unit gate is working exactly as designed and refusing every trade.** Risk was
+not raised to force activity: 0.25% is the setting it cleared the holdout at. The honest conclusion
+is that US30 may not be sizeable on a retail-sized account, and it gets worse at the £1,500-2,000
+balance planned for real money.
+
+### First honest results review (1 August)
+**15 live trades, 0 wins.** SPX 0/12 (−£1,121, −11.21%, max drawdown 11.2%), NAS 0/3 (−£206.89,
+−2.07%), Dow 0 trades. Combined −£1,327.89.
+
+The statistical read, done properly rather than by feel: these are deliberately low-win-rate
+strategies. With a 10R target, holdout profit factors of 1.58 (SPX) and 2.18 (NAS) imply expected
+win rates of about 13.6% and 17.9%. On those numbers a zero-win run of this length has roughly a
+**9.5% chance of occurring even if the edge is entirely real** — unlucky, but above the 5% line
+where the streak itself would be evidence of a problem. For SPX alone that line arrives at about 21
+trades, which means the pre-committed 25-30 trade threshold was set in roughly the right place. It
+is not being moved now that it is uncomfortable, and no parameters are being tuned off it.
+
+What looks correct: losses cluster tightly around the 1% risk budget (roughly £85-100 each), so
+sizing and stops are behaving as intended. Broken execution would show ragged oversized losses, as
+the old bot did before Bug 5 was fixed. That is not what the log shows.
+
+**Two open execution questions, both more important than the streak**, because either would mean
+part of the sample is not the validated strategy:
+1. The SPX trade log shows two entries dated 31 July, but the spec is one trade per day. Either the
+   date column is the close date and this is a misread, or it is a duplicate entry — and this
+   project has had exactly that bug before (Bug 4).
+2. Whether the logged entry price is the signal price or the actual fill. If fills are consistently
+   worse than signal, that is a live-vs-backtest gap that matters more than the losing run.
+
+---
+
+## WHERE THINGS STAND (as of 1 August 2026)
+
+- Infrastructure done and holding: multi-account isolation, universal risk gates, request timeouts,
+  manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
+- **Trading is a bad run: 15 trades, 0 wins, −£1,327.89.** Statistically still inside what a real
+  edge can produce (~1 in 10), so not a verdict, but not encouraging either.
+- Dow structurally cannot size a trade at this account balance.
+- Next: answer the two execution questions above, then accumulate to 25-30 trades and judge.
+- The polished system is still not evidence the edge works, and right now the trades say nothing
+  good.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -305,12 +393,19 @@ secure, and visible.
 
 ## REMAINING / FUTURE
 
+- Audit the two open execution questions (possible duplicate same-day SPX entry; logged entry price
+  vs actual fill) before the 25-30 trade review, since either would dirty the sample.
 - Let the bots run and accumulate 25-30 clean trades, then review live vs backtest.
 - Do NOT go to real money until that review passes.
+- Decide what to do about Dow: at 0.25% risk it cannot size a trade on a £10k account, and the
+  problem worsens at a smaller live balance. Either accept it as a documented limit or shelve it.
 - Open question to watch: does NAS100 skip too many trades on a £10k account? If so, the
   account may be too small for NAS, or it needs a broker with smaller contract sizes.
+- Worth checking against the notebooks: whether the backtest's trade counts assumed equity that
+  allowed sizing the live system now refuses. If so, live will always trade less than backtest
+  across all three strategies, which is a real live-vs-backtest gap.
 - The IBS strategy idea isn't dead forever — it failed on trade frequency, could be revisited
   as a multi-instrument portfolio later.
-- Rotate the Oanda API token now the visible work is done.
 - Optional: a Discord command listener (!status / !pause). The per-strategy dashboard view and
-  HTTPS on the dashboard are both done.
+  HTTPS on the dashboard are both done. Note `dow-orb` has a null `discord_webhook_url`, so
+  watchdog alerts for it currently log but do not reach Discord.

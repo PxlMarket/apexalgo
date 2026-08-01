@@ -47,9 +47,23 @@ and apply to every strategy:
 - cap size by available margin
 - reject a stop that's too tight relative to price, which would otherwise balloon the size
 
+Every Oanda request carries a (5, 15) second connect/read timeout, set on the API client in
+`broker.py`. Without it a call that stops responding blocks forever and silently parks the whole
+runner thread, which is exactly what happened to the Dow runner on 17 July 2026. With the timeout
+it surfaces as an ordinary caught error and the poll loop continues.
+
 **`manager.py`** — Watches the `configs/` folder and runs every enabled config as its own runner in
 its own thread. Add a config file and it starts; disable or delete it and it stops; edit it and it
 restarts. This is the "production line": the folder is the source of truth for what's running.
+
+It also runs a **watchdog** before every scan, because a runner can stop working without crashing
+the process. Each runner heartbeats by rewriting its `status_<name>.json` every poll, including
+while disconnected, so a stale heartbeat means the loop itself has stopped rather than the broker
+being down. If a thread is dead, the manager drops it and the next scan recreates it from config
+(state reloads from disk), with an alert. If a thread is alive but its heartbeat is over three
+minutes old, it alerts but deliberately does **not** auto-restart: Python cannot kill a live
+thread, and two runners placing orders on one account is worse than one stuck runner, so that case
+is escalated to a human instead.
 
 **`dashboard.py`** — A Flask web app. Read-only status view plus login-protected controls (add,
 stop, pause, edit, delete) and a per-strategy detail page with full stats and charts. Reads the
@@ -127,14 +141,29 @@ firewall, so the only way in is Caddy on 443.
 - The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
   locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
   forward-test, not because it's proven.
+- **Dow cannot currently size a trade at all.** As of 1 August 2026 it has taken zero live trades.
+  This is the under-1-unit gate working correctly, not a bug: at 0.25% risk on £10,000 the budget is
+  £25 per trade, and since one unit of US30 moves roughly a dollar per index point, the stop has to
+  be under about 31 points for a single unit to fit. Observed opening ranges give stops of 62 to 270
+  points, so every session is correctly skipped. The gate is not being loosened and `risk_pct` is
+  not being raised, because 0.25% is the setting the strategy cleared the holdout at. The honest
+  conclusion is that this survivor may not be sizeable on a retail-sized account, and the effect
+  gets worse, not better, at the £1,500-2,000 balance planned for real money.
 
 ## Outstanding
 
-Domain, HTTPS (Caddy), the closed public port, the wallpaper view, and the drawdown-consistency
-fix are all done. What's left:
+Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
+request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
-- Rotate the Oanda API token now the visible work is done.
-- Accumulate 25-30 clean live trades on the new system to judge live-vs-backtest on this build. So
-  far it is a losing streak (SPX several in a row, NAS one, Dow not yet traded) that is still within
-  normal variance for low-win-rate ORB on a small sample — not yet a verdict either way, and not
-  something to panic-tune off a handful of trades.
+- Accumulate 25-30 clean live trades and judge live-vs-backtest. As of 1 August 2026 the record is
+  15 trades, 0 wins: SPX 0/12 (−£1,121, 11.2% drawdown), NAS 0/3 (−£206.89), Dow 0 trades. Given
+  implied win rates of roughly 14-18% on a 10R target, a zero-win run this long has about a 9.5%
+  chance of happening with a real edge, so it is not yet a verdict and nothing is being tuned off
+  it. For SPX the streak would drop below 5% likelihood at about 21 trades.
+- **Audit two execution questions before that review**, because both would mean part of the sample
+  is not the validated strategy: (1) the SPX trade log shows two entries dated 31 July when the spec
+  is one trade per day, so establish whether that is the close-date column or a real duplicate
+  entry; (2) confirm whether the logged entry price is the signal price or the actual fill, since
+  consistently worse fills than signal would be a live-vs-backtest gap that matters more than the
+  losing streak.
+- Decide what to do about Dow given it cannot size a trade at this balance (see Known limitations).

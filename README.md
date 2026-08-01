@@ -66,19 +66,26 @@ HTTPS on its own domain with the raw port closed, plus a read-only wallpaper vie
 reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`). Runners have request
 timeouts and a manager watchdog that restarts dead threads and alerts on stuck ones.
 
-The infrastructure is done. Whether the strategies make money live is not settled, and so far the
-answer is not encouraging. As of 1 August 2026 the live record is **15 trades, 0 wins**: SPX 0/12
-(−£1,121, 11.2% drawdown), NAS 0/3 (−£206.89), Dow 0 trades. These are deliberately low-win-rate
-strategies (10R target, implied win rates around 14-18%), so a zero-win run of this length has
-roughly a 9.5% chance of occurring even with a real edge, which is unlucky rather than damning and
-sits above the 5% threshold where the streak would itself be evidence of a problem. That threshold
-arrives at about 21 trades for SPX, so the planned 25-30 trade review is roughly the right place to
-judge it, and the settings are not being touched before then.
+The infrastructure is done. Whether the strategies make money live is not settled, and as of
+1 August 2026 the live record cannot answer it either way, for a reason worth stating plainly.
 
-Two execution questions are open and matter more than the streak: whether a duplicate same-day
-entry appears in the SPX trade log (the spec is one trade per day), and whether logged entry prices
-are signal prices rather than actual fills. Either would mean part of the sample is not the
-strategy that was validated.
+The record reads 15 trades, 0 wins (SPX 0/12, −£1,121; NAS 0/3, −£206.89; Dow 0 trades). Auditing
+those trades found that **the New York session-close exit had never worked**: `close_position` sent
+both position sides to Oanda, which rejects a close naming a side with no units, and the resulting
+error was being caught and treated as "already closed". Every position is one-sided, so every close
+silently failed. All 12 SPX trades exited on their stop loss, none at the session close, and one
+trade stayed open four days and blocked three further sessions from trading.
+
+Since the backtest exits at the session close when the target is not hit, live was doing something
+the backtest never did, and trades that would have been scratched near flat became full −1R losses.
+**That makes the 0/12 a contaminated sample, not a verdict on the strategy.** The fix is deployed
+(close only the side holding units, surface failures instead of swallowing them, retry a failed
+close) but is **not yet confirmed against a live session close**. The 25-30 trade review restarts
+from the fix.
+
+None of this is evidence the edge works — that remains unproven. It means the losing run was not a
+fair measurement of it. The bug surfaced only from an unrelated question about why Dow had never
+taken a trade.
 
 Separately, Dow has taken no trades at all, and that is not a bug: at 0.25% risk on a £10,000
 account the under-1-unit gate correctly refuses every trade, because US30's opening range is

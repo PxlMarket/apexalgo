@@ -372,12 +372,63 @@ part of the sample is not the validated strategy:
 
 - Infrastructure done and holding: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
-- **Trading is a bad run: 15 trades, 0 wins, −£1,327.89.** Statistically still inside what a real
-  edge can produce (~1 in 10), so not a verdict, but not encouraging either.
+- **Trading is a bad run: 15 trades, 0 wins, −£1,327.89.** But the 12 SPX trades are a
+  **contaminated sample** (see Bug 6): every one exited on its stop because the NY-close exit never
+  fired, which is not what the backtest does. The count restarts from the 1 August fix.
+- The close fix is deployed but **not yet confirmed live**. Confirmation needs a weekday where a
+  position is still open at 15:55 NY and the log shows `Position closed (...)` rather than a skip.
 - Dow structurally cannot size a trade at this account balance.
-- Next: answer the two execution questions above, then accumulate to 25-30 trades and judge.
-- The polished system is still not evidence the edge works, and right now the trades say nothing
-  good.
+- The polished system is still not evidence the edge works, and the edge remains unproven either
+  way — the losing run just was not a fair measurement of it.
+
+---
+
+### Bug 6 — NY-close liquidation never worked (found 1 August 2026, the worst one since Bug 5)
+Chasing the two execution questions above answered both and exposed something larger.
+
+**The two audits came back clean.** The "duplicate" 31 July entries were not duplicates: the trade
+log's date column is the CLOSE date, and Oanda's `openTime` shows the two trades opened on 31 July
+and 27 July. One-trade-per-day is intact. On fills, the logged `entry` is the signal price rather
+than the actual fill, so the two differ slightly, but slippage runs in both directions and averages
+**+0.32 points**, and using real fill prices every P&L reconciles exactly to Oanda's `realizedPL`.
+The entry column is cosmetically wrong; no money is unaccounted for.
+
+**The real finding:** a trade opened 27 July did not close until 31 July, four days later, on its
+stop. Checking the rest, **all 12 SPX trades exited at their stop loss and none closed at the New
+York session close.** The logs show the close being attempted and failing on four consecutive days:
+```
+NY close, liquidating.                             <- has_open_position() returned True
+Close skipped: no open position (already closed).  <- the close request was rejected
+```
+
+**Cause:** `close_position` always sent `{"longUnits": "ALL", "shortUnits": "ALL"}`. Oanda rejects
+the entire `PositionClose` request if you name a side holding no units. Every position held is
+one-sided, so **every close failed**, returning `CLOSEOUT_POSITION_DOESNT_EXIST` — the exact string
+the error handler was catching and treating as "already closed, nothing to do". The failure was
+invisible by design.
+
+**Fix (deployed 1 August 2026, NOT yet confirmed live):**
+- `broker.py`: query the open position first and close only the side(s) actually holding units.
+  `close_position` now returns True/False, and a genuine failure logs `CLOSE FAILED, position may
+  still be open` instead of being swallowed.
+- `runner.py`: the once-per-day flag is only set when the close succeeds, so a failed close retries
+  on the next poll instead of being abandoned for the day. A failure also fires a Discord alert.
+- Tested against a mock broker (short-only, long-only, hedged, flat, benign race, hard failure) plus
+  a replay of the 27 July trade showing the old code rejected and the new code closing it. A real
+  Oanda `PositionClose` could NOT be tested; live confirmation requires watching a session close
+  land with a position open.
+
+**Consequence — the live sample is contaminated.** The backtest exits at the NY session close when
+the target is not hit. Live, that exit never happened, so trades rode overnight to their stops and
+trades the backtest would have scratched near flat became full −1R losses. That is a
+live-vs-backtest mismatch of exactly the kind the honest engine exists to prevent, so the 0/12 on
+SPX **is not a clean test of the strategy** and the 25-30 trade count restarts from this fix. It
+also cost trades directly: the position stuck open from 27 July blocked new entries on the 28th,
+29th and 30th, because the runner correctly refuses to stack a second trade on an open one.
+
+This says nothing about whether the edge is real — that remains unproven. It says the losing streak
+was not a fair measurement of it, and the wrong conclusion would have been drawn at 25 trades. It
+surfaced only because of an apparently unrelated question about why Dow had never traded.
 
 ---
 

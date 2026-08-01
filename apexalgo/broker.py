@@ -223,20 +223,52 @@ class OandaBroker:
             self.log.error(f"Closed trade lookup error: {e}")
             return None
 
-    def close_position(self):
+    def close_position(self) -> bool:
+        """Close any open position for this instrument.
+
+        Returns True if the instrument is flat afterwards, False if the close
+        FAILED and a position may still be open.
+
+        Oanda rejects the WHOLE PositionClose request if you name a side that has
+        no units. The old code always sent {"longUnits": "ALL", "shortUnits":
+        "ALL"}, so closing a one-sided position always failed with
+        CLOSEOUT_POSITION_DOESNT_EXIST, which was then misread as "already
+        closed". That silently defeated the NY-close liquidation: trades rode
+        overnight to their stops instead of closing at the session close, which
+        is a live-vs-backtest mismatch. So: look first, close only the side(s)
+        that actually hold units, and never treat a failed close as a success.
+        """
         try:
             import oandapyV20.endpoints.positions as positions
+            data = {}
+            rp = positions.OpenPositions(self.account_id)
+            self._api.request(rp)
+            for pos in rp.response.get("positions", []):
+                if pos["instrument"] != self.instrument:
+                    continue
+                if int(float(pos["long"]["units"])) != 0:
+                    data["longUnits"] = "ALL"
+                if int(float(pos["short"]["units"])) != 0:
+                    data["shortUnits"] = "ALL"
+
+            if not data:
+                self.log.info("Close skipped: no open position for this instrument.")
+                return True   # already flat, nothing to do
+
             r = positions.PositionClose(
-                self.account_id, instrument=self.instrument,
-                data={"longUnits": "ALL", "shortUnits": "ALL"})
+                self.account_id, instrument=self.instrument, data=data)
             self._api.request(r)
-            self.log.info("Position closed.")
+            self.log.info(f"Position closed ({', '.join(sorted(data))}).")
+            return True
         except Exception as e:
             msg = str(e)
             if "CLOSEOUT_POSITION_DOESNT_EXIST" in msg or "does not exist" in msg:
-                self.log.info("Close skipped: no open position (already closed).")
-            else:
-                self.log.error(f"Close position error: {e}")
+                # We only ever name a side we just observed as non-zero, so this
+                # now means it closed between the check and the close request.
+                self.log.info("Close: position closed between check and request.")
+                return True
+            self.log.error(f"CLOSE FAILED, position may still be open: {e}")
+            return False
 
     def gbp_conversion(self) -> float:
         """Account-ccy units per 1 unit of instrument quote-ccy (USD) move.

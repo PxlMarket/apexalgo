@@ -324,11 +324,20 @@ class Runner:
         now_ny = datetime.now(timezone.utc).astimezone(NY_TZ)
         if now_ny.hour == self.ny_close_hour and now_ny.minute >= self.ny_close_minute:
             pos = self.broker.has_open_position()
-            self._ny_close_attempted_date = today
             if pos is True:
                 self.log.info("NY close, liquidating.")
-                self.broker.close_position()
+                # Only mark the day done if the close actually worked. A failed
+                # close must be retried on the next poll, not silently accepted:
+                # that is how trades ended up riding overnight to their stops.
+                if self.broker.close_position():
+                    self._ny_close_attempted_date = today
+                else:
+                    self.notifier.embed(
+                        "NY CLOSE FAILED",
+                        "Could not flatten at NY close. Position may still be "
+                        "open, will retry. Check the account.", 0xE74C3C)
             elif pos is False:
+                self._ny_close_attempted_date = today
                 self.log.info("NY close, position already closed.")
 
     # ---- main loop ----

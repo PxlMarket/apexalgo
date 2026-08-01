@@ -155,15 +155,17 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
-- Accumulate 25-30 clean live trades and judge live-vs-backtest. As of 1 August 2026 the record is
-  15 trades, 0 wins: SPX 0/12 (−£1,121, 11.2% drawdown), NAS 0/3 (−£206.89), Dow 0 trades. Given
-  implied win rates of roughly 14-18% on a 10R target, a zero-win run this long has about a 9.5%
-  chance of happening with a real edge, so it is not yet a verdict and nothing is being tuned off
-  it. For SPX the streak would drop below 5% likelihood at about 21 trades.
-- **Audit two execution questions before that review**, because both would mean part of the sample
-  is not the validated strategy: (1) the SPX trade log shows two entries dated 31 July when the spec
-  is one trade per day, so establish whether that is the close-date column or a real duplicate
-  entry; (2) confirm whether the logged entry price is the signal price or the actual fill, since
-  consistently worse fills than signal would be a live-vs-backtest gap that matters more than the
-  losing streak.
+- **Confirm the NY-close fix against a live session close.** Deployed 1 August 2026, not yet
+  verified live. `close_position` previously sent both position sides, which Oanda rejects when one
+  side holds no units, and the rejection was being swallowed as "already closed" — so the session
+  close never fired and every trade rode to its stop. It now closes only the side holding units,
+  returns success/failure, retries a failed close, and alerts. Verification: on a weekday with a
+  position still open at 15:55 NY, the log should show `Position closed (...)`, not a skip.
+- Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from the fix**. The
+  earlier record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
+  backtest would have closed at the session close, so they do not measure the strategy.
+- Both earlier audit questions are now closed: the "duplicate" 31 July entries were the trade log's
+  close-date column (Oanda `openTime` confirms 31 July and 27 July), and logged entry prices are
+  signal prices rather than fills, with slippage averaging +0.32 points in both directions and every
+  P&L reconciling to Oanda's `realizedPL`. Logging the actual fill price is a minor cleanup.
 - Decide what to do about Dow given it cannot size a trade at this balance (see Known limitations).

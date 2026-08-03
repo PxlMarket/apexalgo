@@ -42,6 +42,57 @@ Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipy
 A ~4% survival rate. The same core edge shows up every time: the US cash-session open. Nothing
 else (momentum in general, mean-reversion, cross-market, seasonality) has survived.
 
+## Survivor detail — measured holdout figures
+
+Read directly off the locked holdout cell of the named notebooks. `avg win`, `avg loss` and
+`worst losing streak` were added on 3 August 2026 by patching `stats_row` (`stats_row_patch.py`)
+and re-running; every pre-existing metric came back identical, confirming the patch was
+non-destructive. R = the risk budget the holdout was run at.
+
+| strategy | notebook | trades | win rate | PF | max DD | avg win | avg loss | expectancy | worst losing streak |
+|---|---|---|---|---|---|---|---|---|---|
+| `nas_orb` | strategy_suite | 155 | 36.8% | 2.25 | 9.6% | 2.73R | 0.70R | +0.56R/trade | 13 |
+| `spx_orb` | strategy_suite | 154 | 35.1% | 1.41 | 19.4% | 1.78R | 0.68R | +0.18R/trade | 11 |
+| `dow_orb` | us_risk_sweep | 101 | 9.9% | 3.10 | 3.9% | — | — | — | — |
+
+Things these numbers settle:
+
+- **The 10R target is a rare tail, not the typical win.** Average wins are 2.73R and 1.78R, so
+  most winners are partial exits at the New York session close rather than target hits. Any
+  reasoning that assumes wins are full 10R events is wrong — including any attempt to infer a
+  win rate from profit factor alone, which was done elsewhere in this project and produced an
+  estimate less than half the true value.
+- **A losing run of 11-13 trades is normal for these strategies.** The holdout itself produced an
+  11-loss run on SPX and 13 on NAS. A live losing streak shorter than that is not evidence of a
+  fault and is not grounds to change any parameter.
+- **Losing trades average ~0.68R, not a full 1R**, because many losers are closed at the session
+  close before reaching the stop. This became the independent confirmation of a live execution bug
+  (see `APEXALGO_PROJECT_LOG.md`, Bug 6): live losses were averaging 0.98R, about 45% larger than
+  the backtest's, because the session-close exit was silently failing.
+- **SPX's edge is thin.** +0.18R per trade leaves little margin for wider spreads or worse fills.
+  NAS at +0.56R is the more robust of the two. Relevant to any change of broker or instrument.
+
+`dow_orb`'s avg win/loss and streak are not filled in: the batch-8 notebook uses its own
+`metrics()` function rather than `stats_row`, so the patch does not drop in. Its 101 trades at a
+9.9% win rate remain the reason it is flagged low-confidence.
+
+## Live tradeability caveat (added 3 August 2026)
+
+Clearing the holdout is not the same as being tradeable at a given account size. A trade is only
+taken when one unit fits the risk budget, so the largest affordable stop scales with balance:
+
+| balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
+|---|---|---|---|
+| £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
+| £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
+| £1,000 | 3.2 pts | 9.5 pts | 12.7 pts |
+
+Observed live stops run roughly 46-93 points on NAS and 10-57 on SPX. At £1,000-2,000 on Oanda
+CFD sizing, NAS would essentially never trade, SPX only on its tightest days, and Dow never. These
+survivors are validated but not currently sizeable at a small retail balance — an open problem
+requiring a larger account, finer contract granularity (e.g. spread betting, subject to
+re-validating against that broker's spreads), or accepting they are not viable at that size.
+
 ## Notes on specific results worth remembering
 
 - **The original gold ("Casper") strategy** showed a 52% win rate in its naive backtest. Under
@@ -66,6 +117,15 @@ else (momentum in general, mean-reversion, cross-market, seasonality) has surviv
 - **Recurring structural read:** these instruments trend/continue intraday at the US open and
   punish mean-reversion. Every reversion idea has died, often catastrophically. The only
   surviving edge is the opening-range breakout at the New York cash open.
+- **Audit note (3 August 2026):** this log was checked against the notebooks' saved outputs and
+  found accurate, including the batch 7-8 figures and the reasons Russell and SPX were binned at
+  0.15% risk. Other project docs were not: `README.md`, `SYSTEM_OVERVIEW.md` and
+  `APEXALGO_PROJECT_LOG.md` had been publishing holdout profit factors of 2.18 (NAS) and 1.58
+  (SPX) for the two live survivors. Those figures belong to binned batch-8 variants — 1.58 is
+  US2000 (Russell) at rr=10 / 0.15% risk, and 2.18 appears in no notebook at all (nearest is 2.17,
+  SPX at rr=5 / 0.15%). The correct survivor figures are in the table above and all docs have been
+  corrected. The lesson recorded elsewhere applies here too: read figures off the notebook, never
+  transcribe them between documents.
 
 ## How to read / verify this log
 Open any listed notebook. The code cells carry their saved outputs (league table, sensitivity,

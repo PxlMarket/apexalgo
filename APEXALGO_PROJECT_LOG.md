@@ -390,8 +390,10 @@ part of the sample is not the validated strategy:
 - **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
   previously planned, NAS would essentially never trade and SPX only on its tightest days.
   This must be resolved before real money.
-- **Live benchmark now measured, not guessed:** holdout win rates are 36.8% (NAS) and 35.1% (SPX),
-  i.e. expect roughly 1 win in 3, or 9-11 wins across 25-30 trades. Judge live against that.
+- **Live benchmark now fully measured** (Phase 9): win rates 36.8% (NAS) / 35.1% (SPX), average
+  wins 2.73R / 1.78R, average losses 0.70R / 0.68R, expectancy +0.56R / +0.18R per trade, and worst
+  backtest losing streaks of 13 / 11. Expect roughly 1 win in 3, and do not treat a losing run
+  shorter than ~11 as evidence of a problem.
 - The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
 
 ---
@@ -477,7 +479,8 @@ to these strategies. The correct holdout figures are **2.25 (NAS) and 1.41 (SPX)
 **Not yet measured:** average win and average loss in pounds, and the longest losing streak the
 backtest itself produced. The last is the most useful benchmark of all, since it says what a normal
 bad patch looks like for these strategies. `stats_row` in the notebooks does not compute any of
-them; a patched version that does is committed as `stats_row_patch.py`, pending a re-run.
+them; a patched version that does is committed as `stats_row_patch.py`. That re-run has since
+been done — see the measured benchmark under Phase 9.
 
 This says nothing about whether the edge is real — that remains unproven. It says the losing streak
 was not a fair measurement of it, and the wrong conclusion would have been drawn at 25 trades. It
@@ -540,12 +543,39 @@ fractional contract sizes, or accepting that these strategies are not tradeable 
 Raising `risk_pct` to force activity is not an option: the survivors cleared the holdout at their
 current settings.
 
-### Still outstanding
-`stats_row` in the notebooks records no average win, average loss or losing-streak figure. A
-patched version that adds all three is committed as `stats_row_patch.py`, verified to leave every
-existing metric unchanged, but it needs a notebook re-run (which requires the Oanda data fetch) to
-populate. The longest losing streak the backtest itself produced is the single most useful missing
-benchmark for the live review.
+### The measured benchmark (notebook re-run, 3 August 2026)
+`stats_row` was patched to record average win, average loss and the longest losing streak, then
+`apexalgo_strategy_suite.ipynb` was re-run. Every pre-existing metric came back identical
+(155/36.8/2.25/9.6 and 154/35.1/1.41/19.4), confirming the patch changed nothing it shouldn't.
+Expressed in R, where R is the risk budget the holdout ran at:
+
+| strategy | trades | win rate | avg win | avg loss | expectancy | worst losing streak |
+|---|---|---|---|---|---|---|
+| `nas_orb` | 155 | 36.8% | 2.73R (£545.78) | 0.70R (£140.79) | +0.56R/trade | **13** |
+| `spx_orb` | 154 | 35.1% | 1.78R (£356.58) | 0.68R (£136.88) | +0.18R/trade | **11** |
+
+Three things follow.
+
+**The 10R target is a rare tail, not the typical win.** Average wins are 2.73R and 1.78R, so most
+winning trades are partial session-close exits. This is what invalidated the earlier win-rate
+inference.
+
+**A losing streak of 11-13 is normal for these strategies.** This moderates the claim above that
+the live streak "crossed the 5% line at 7 trades". That is correct for a run starting from trade
+one, which is what the live record was, but over a long sequence runs of this length occur: the
+backtest produced an 11-loss run on SPX and 13 on NAS within ~155 trades. Both facts matter. A cold
+start of 0-for-12 was genuinely unusual; a 10-loss run appearing mid-sequence later is not grounds
+to change anything.
+
+**Independent corroboration of Bug 6.** The backtest's average *losing* trade is 0.68R, not a full
+1R, because many losers are flattened at the session close before reaching the stop. Live losing
+trades averaged 0.98R — full stops, every time. Live losses were running about **45% larger than
+the backtest's**, which is exactly the fingerprint of a broken session-close exit, reached from a
+completely independent direction to the log evidence.
+
+Also worth noting: SPX's expectancy of +0.18R per trade is thin. NAS at +0.56R has considerably
+more margin. That is directly relevant to any broker change, since SPX is the strategy most likely
+to stop working under wider spreads.
 
 ---
 

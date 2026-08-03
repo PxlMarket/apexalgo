@@ -185,12 +185,13 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
 - Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from 3 August 2026**.
   The pre-fix record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
   backtest would have closed at the session close, so they do not measure the strategy.
-  The benchmark is the locked holdout: `nas_orb` 36.8% win rate (PF 2.25, 155 trades), `spx_orb`
-  35.1% (PF 1.41, 154 trades). Expect about 1 win in 3, so 9-11 wins over 25-30 trades.
-- **Re-run the backtest notebooks with the patched `stats_row`** (`stats_row_patch.py`) to capture
-  average win, average loss and the longest losing streak. The streak figure is the missing piece:
-  it says what a normal bad patch looked like in the backtest, so a live losing run can be compared
-  against something measured. The patch is verified to leave all existing metrics unchanged.
+  The benchmark is the locked holdout, now fully measured: `nas_orb` 36.8% win rate, avg win 2.73R,
+  avg loss 0.70R, expectancy +0.56R, worst losing streak 13. `spx_orb` 35.1%, avg win 1.78R, avg
+  loss 0.68R, expectancy +0.18R, worst losing streak 11. Expect about 1 win in 3, and treat a losing
+  run shorter than ~11 as normal rather than as evidence of a fault.
+- **Done (3 August 2026):** the notebooks were re-run with the patched `stats_row`
+  (`stats_row_patch.py`) to capture average win, average loss and longest losing streak. All
+  pre-existing metrics came back identical, confirming the patch was non-destructive.
 - **Resolved (3 August 2026):** the docs previously recorded holdout PFs of 2.18 (NAS) and 1.58
   (SPX). Those figures do not belong to these strategies. `1.58` is US2000 (Russell) at rr=10 /
   0.15% risk from the batch-8 risk sweep, a variant that was binned; `2.18` appears in none of the

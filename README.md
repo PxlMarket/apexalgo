@@ -87,10 +87,22 @@ trade in the live record that did not exit on its stop.
 
 The live record now stands at 16 trades, 1 win, but only trades from 3 August onward test the
 strategy as validated, so the 25-30 trade review starts from there. The benchmark to judge it
-against is now measured rather than estimated: the locked holdout gives `nas_orb` 155 trades at a
-**36.8% win rate** (PF 2.25) and `spx_orb` 154 trades at **35.1%** (PF 1.41). That means roughly one
-win in three, or about 9-11 wins across 25-30 trades. Materially below that is a reason to
-investigate rather than wait.
+against is measured, not estimated — taken from the locked holdout:
+
+| strategy | trades | win rate | avg win | avg loss | expectancy | worst losing streak |
+|---|---|---|---|---|---|---|
+| `nas_orb` | 155 | 36.8% | 2.73R | 0.70R | +0.56R/trade | 13 |
+| `spx_orb` | 154 | 35.1% | 1.78R | 0.68R | +0.18R/trade | 11 |
+
+So: expect roughly one win in three, most wins are partial session-close exits rather than the 10R
+target, and **a losing run of up to 11-13 trades is normal behaviour** — the backtest itself
+produced runs that long. SPX's +0.18R expectancy is thin and leaves little margin for wider
+spreads; NAS at +0.56R is more robust.
+
+These figures also corroborate the execution bug independently. The backtest's average *losing*
+trade is 0.68R rather than a full 1R, because many losers are closed at the session close before
+reaching the stop. Live losing trades averaged 0.98R — full stops every time, about 45% larger than
+the backtest's — which is precisely what a broken session-close exit produces.
 
 ### The binding constraint: account size
 

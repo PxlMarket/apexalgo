@@ -155,14 +155,14 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
-- **Confirm the NY-close fix against a live session close.** Deployed 1 August 2026, not yet
-  verified live. `close_position` previously sent both position sides, which Oanda rejects when one
-  side holds no units, and the rejection was being swallowed as "already closed" — so the session
-  close never fired and every trade rode to its stop. It now closes only the side holding units,
-  returns success/failure, retries a failed close, and alerts. Verification: on a weekday with a
-  position still open at 15:55 NY, the log should show `Position closed (...)`, not a skip.
-- Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from the fix**. The
-  earlier record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
+- The NY-close fix is **confirmed working live** (3 August 2026). `close_position` previously sent
+  both position sides, which Oanda rejects when one side holds no units, and the rejection was being
+  swallowed as "already closed" — so the session close never fired and every trade rode to its stop.
+  It now closes only the side holding units, returns success/failure, retries a failed close, and
+  alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
+  closed: WIN exit=7605.80 pnl=+63.98`.
+- Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from 3 August 2026**.
+  The pre-fix record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
   backtest would have closed at the session close, so they do not measure the strategy.
 - Both earlier audit questions are now closed: the "duplicate" 31 July entries were the trade log's
   close-date column (Oanda `openTime` confirms 31 July and 27 July), and logged entry prices are

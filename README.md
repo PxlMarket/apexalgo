@@ -78,14 +78,18 @@ trade stayed open four days and blocked three further sessions from trading.
 
 Since the backtest exits at the session close when the target is not hit, live was doing something
 the backtest never did, and trades that would have been scratched near flat became full −1R losses.
-**That makes the 0/12 a contaminated sample, not a verdict on the strategy.** The fix is deployed
-(close only the side holding units, surface failures instead of swallowing them, retry a failed
-close) but is **not yet confirmed against a live session close**. The 25-30 trade review restarts
-from the fix.
+**That makes the 0/12 a contaminated sample, not a verdict on the strategy.** The fix (close only
+the side holding units, surface failures instead of swallowing them, retry a failed close) was
+deployed on 1 August and **confirmed working live on 3 August**: an SPX long still open at the
+session close was flattened correctly (`Position closed (longUnits)`) for +£63.98, exiting at
+roughly 0.7-1.1R rather than the 10R target, exactly as the strategy specifies. It was the first
+trade in the live record that did not exit on its stop.
 
-None of this is evidence the edge works — that remains unproven. It means the losing run was not a
-fair measurement of it. The bug surfaced only from an unrelated question about why Dow had never
-taken a trade.
+The live record now stands at 16 trades, 1 win, but only trades from 3 August onward test the
+strategy as validated, so the 25-30 trade review starts from there. None of this is evidence the
+edge works — that remains unproven, and one win proves the plumbing rather than the strategy. It
+means the earlier losing run was not a fair measurement. The bug surfaced only from an unrelated
+question about why Dow had never taken a trade.
 
 Separately, Dow has taken no trades at all, and that is not a bug: at 0.25% risk on a £10,000
 account the under-1-unit gate correctly refuses every trade, because US30's opening range is

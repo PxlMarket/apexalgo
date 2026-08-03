@@ -346,6 +346,10 @@ balance planned for real money.
 **15 live trades, 0 wins.** SPX 0/12 (−£1,121, −11.21%, max drawdown 11.2%), NAS 0/3 (−£206.89,
 −2.07%), Dow 0 trades. Combined −£1,327.89.
 
+> **Superseded — see the correction under Bug 6 below.** The win-rate inference in this
+> paragraph assumed every win is a full 10R, which the 3 August session-close win disproves.
+> The 9.5% figure should not be relied on.
+
 The statistical read, done properly rather than by feel: these are deliberately low-win-rate
 strategies. With a 10R target, holdout profit factors of 1.58 (SPX) and 2.18 (NAS) imply expected
 win rates of about 13.6% and 17.9%. On those numbers a zero-win run of this length has roughly a
@@ -368,18 +372,18 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 1 August 2026)
+## WHERE THINGS STAND (as of 3 August 2026)
 
-- Infrastructure done and holding: multi-account isolation, universal risk gates, request timeouts,
+- Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
-- **Trading is a bad run: 15 trades, 0 wins, −£1,327.89.** But the 12 SPX trades are a
-  **contaminated sample** (see Bug 6): every one exited on its stop because the NY-close exit never
-  fired, which is not what the backtest does. The count restarts from the 1 August fix.
-- The close fix is deployed but **not yet confirmed live**. Confirmation needs a weekday where a
-  position is still open at 15:55 NY and the log shows `Position closed (...)` rather than a skip.
+- **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
+  flattened at the session close for +£63.98). The system is now executing the exit the strategy
+  was validated with, which it was not doing before.
+- **Live record: 16 trades, 1 win.** But the 12 pre-fix SPX trades are a **contaminated sample**
+  (see Bug 6): every one exited on its stop because the session close never fired. Only trades from
+  3 August onward test the strategy as validated, so the 25-30 trade count starts there.
 - Dow structurally cannot size a trade at this account balance.
-- The polished system is still not evidence the edge works, and the edge remains unproven either
-  way — the losing run just was not a fair measurement of it.
+- The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
 
 ---
 
@@ -407,24 +411,38 @@ one-sided, so **every close failed**, returning `CLOSEOUT_POSITION_DOESNT_EXIST`
 the error handler was catching and treating as "already closed, nothing to do". The failure was
 invisible by design.
 
-**Fix (deployed 1 August 2026, NOT yet confirmed live):**
+**Fix (deployed 1 August 2026, CONFIRMED LIVE 3 August 2026):**
 - `broker.py`: query the open position first and close only the side(s) actually holding units.
   `close_position` now returns True/False, and a genuine failure logs `CLOSE FAILED, position may
   still be open` instead of being swallowed.
 - `runner.py`: the once-per-day flag is only set when the close succeeds, so a failed close retries
   on the next poll instead of being abandoned for the day. A failure also fires a Discord alert.
 - Tested against a mock broker (short-only, long-only, hedged, flat, benign race, hard failure) plus
-  a replay of the 27 July trade showing the old code rejected and the new code closing it. A real
-  Oanda `PositionClose` could NOT be tested; live confirmation requires watching a session close
-  land with a position open.
+  a replay of the 27 July trade showing the old code rejected and the new code closing it.
+- **Live confirmation, 3 August 2026:** an SPX long was still open at the session close and the log
+  shows `NY close, liquidating.` → `Position closed (longUnits).` → `Trade closed: WIN
+  exit=7605.80 pnl=+63.98`. Note `longUnits` alone, which is the fix: the old code would have sent
+  both sides and been rejected. The trade exited at roughly 0.7-1.1R rather than the 10R target,
+  i.e. it was flattened at the session close exactly as the strategy specifies. This was also the
+  first trade in the live record that did not exit on its stop.
 
-**Consequence — the live sample is contaminated.** The backtest exits at the NY session close when
-the target is not hit. Live, that exit never happened, so trades rode overnight to their stops and
-trades the backtest would have scratched near flat became full −1R losses. That is a
+**Consequence — the earlier live sample is contaminated.** The backtest exits at the NY session
+close when the target is not hit. Live, that exit never happened, so trades rode overnight to their
+stops and trades the backtest would have scratched near flat became full −1R losses. That is a
 live-vs-backtest mismatch of exactly the kind the honest engine exists to prevent, so the 0/12 on
-SPX **is not a clean test of the strategy** and the 25-30 trade count restarts from this fix. It
+SPX **is not a clean test of the strategy** and the 25-30 trade count restarts from the fix. It
 also cost trades directly: the position stuck open from 27 July blocked new entries on the 28th,
 29th and 30th, because the runner correctly refuses to stack a second trade on an open one.
+
+**Correction to an earlier claim in this log.** The 1 August entry stated that holdout profit
+factors implied win rates of about 13.6% (SPX) and 17.9% (NAS), and that a zero-win run of 15 had
+roughly a 9.5% chance of occurring with a real edge. That arithmetic assumed **every win is a full
+10R**, which the 3 August trade disproves: wins can be small session-close exits well under 1R.
+With a smaller average win, the same profit factor implies a *higher* win rate, so the streak was
+less likely than stated, not more. The figure should not be relied on. The correct source for the
+expected win rate and average win size is the `spx_orb` backtest notebook itself, not an inference
+from profit factor, and that number has not yet been pulled. The conclusion is unchanged either
+way, since the sample was contaminated by this bug regardless.
 
 This says nothing about whether the edge is real — that remains unproven. It says the losing streak
 was not a fair measurement of it, and the wrong conclusion would have been drawn at 25 trades. It

@@ -86,10 +86,22 @@ roughly 0.7-1.1R rather than the 10R target, exactly as the strategy specifies. 
 trade in the live record that did not exit on its stop.
 
 The live record now stands at 16 trades, 1 win, but only trades from 3 August onward test the
-strategy as validated, so the 25-30 trade review starts from there. None of this is evidence the
-edge works — that remains unproven, and one win proves the plumbing rather than the strategy. It
-means the earlier losing run was not a fair measurement. The bug surfaced only from an unrelated
-question about why Dow had never taken a trade.
+strategy as validated, so the 25-30 trade review starts from there. The benchmark to judge it
+against is now measured rather than estimated: the locked holdout gives `nas_orb` 155 trades at a
+**36.8% win rate** (PF 2.25) and `spx_orb` 154 trades at **35.1%** (PF 1.41). That means roughly one
+win in three, or about 9-11 wins across 25-30 trades. Materially below that is a reason to
+investigate rather than wait.
+
+Worth recording plainly, since this repo is meant to show the process rather than a clean story: an
+earlier version of these docs estimated the win rate at 14-18% by inferring it from profit factor,
+assuming every win was a full 10R. That was wrong. Wins are frequently small session-close exits.
+The consequence was that a 12-trade losing streak with a genuine 0.56% probability was written off
+as ordinary variance, when it was in fact a clear signal of the execution bug described above. The
+lesson is to read the number off the backtest rather than derive it.
+
+None of this is evidence the edge works — that remains unproven, and one win proves the plumbing
+rather than the strategy. It means the earlier losing run was not a fair measurement. The bug
+surfaced only from an unrelated question about why Dow had never taken a trade.
 
 Separately, Dow has taken no trades at all, and that is not a bug: at 0.25% risk on a £10,000
 account the under-1-unit gate correctly refuses every trade, because US30's opening range is

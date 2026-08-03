@@ -164,6 +164,14 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
 - Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from 3 August 2026**.
   The pre-fix record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
   backtest would have closed at the session close, so they do not measure the strategy.
+  The benchmark is the locked holdout: `nas_orb` 36.8% win rate (PF 2.25, 155 trades), `spx_orb`
+  35.1% (PF 1.41, 154 trades). Expect about 1 win in 3, so 9-11 wins over 25-30 trades.
+- **Re-run the backtest notebooks with the patched `stats_row`** (`stats_row_patch.py`) to capture
+  average win, average loss and the longest losing streak. The streak figure is the missing piece:
+  it says what a normal bad patch looked like in the backtest, so a live losing run can be compared
+  against something measured. The patch is verified to leave all existing metrics unchanged.
+- Reconcile a discrepancy: the docs record holdout PFs of 2.18 (NAS) and 1.58 (SPX), but the
+  notebook's holdout cell reports 2.25 and 1.41. Source of the published figures unknown.
 - Both earlier audit questions are now closed: the "duplicate" 31 July entries were the trade log's
   close-date column (Oanda `openTime` confirms 31 July and 27 July), and logged entry prices are
   signal prices rather than fills, with slippage averaging +0.32 points in both directions and every

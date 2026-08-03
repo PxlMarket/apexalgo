@@ -347,8 +347,9 @@ balance planned for real money.
 −2.07%), Dow 0 trades. Combined −£1,327.89.
 
 > **Superseded — see the correction under Bug 6 below.** The win-rate inference in this
-> paragraph assumed every win is a full 10R, which the 3 August session-close win disproves.
-> The 9.5% figure should not be relied on.
+> paragraph assumed every win is a full 10R, which is false. The measured holdout win rates
+> are 36.8% (NAS) and 35.1% (SPX), so the streak had a ~0.14% probability, not 9.5%, and
+> crossed the 5% line at 7 trades rather than 21. The figures below are wrong.
 
 The statistical read, done properly rather than by feel: these are deliberately low-win-rate
 strategies. With a 10R target, holdout profit factors of 1.58 (SPX) and 2.18 (NAS) imply expected
@@ -383,6 +384,8 @@ part of the sample is not the validated strategy:
   (see Bug 6): every one exited on its stop because the session close never fired. Only trades from
   3 August onward test the strategy as validated, so the 25-30 trade count starts there.
 - Dow structurally cannot size a trade at this account balance.
+- **Live benchmark now measured, not guessed:** holdout win rates are 36.8% (NAS) and 35.1% (SPX),
+  i.e. expect roughly 1 win in 3, or 9-11 wins across 25-30 trades. Judge live against that.
 - The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
 
 ---
@@ -434,15 +437,42 @@ SPX **is not a clean test of the strategy** and the 25-30 trade count restarts f
 also cost trades directly: the position stuck open from 27 July blocked new entries on the 28th,
 29th and 30th, because the runner correctly refuses to stack a second trade on an open one.
 
-**Correction to an earlier claim in this log.** The 1 August entry stated that holdout profit
-factors implied win rates of about 13.6% (SPX) and 17.9% (NAS), and that a zero-win run of 15 had
-roughly a 9.5% chance of occurring with a real edge. That arithmetic assumed **every win is a full
-10R**, which the 3 August trade disproves: wins can be small session-close exits well under 1R.
-With a smaller average win, the same profit factor implies a *higher* win rate, so the streak was
-less likely than stated, not more. The figure should not be relied on. The correct source for the
-expected win rate and average win size is the `spx_orb` backtest notebook itself, not an inference
-from profit factor, and that number has not yet been pulled. The conclusion is unchanged either
-way, since the sample was contaminated by this bug regardless.
+**Correction to an earlier claim in this log, now resolved with real numbers.** The 1 August entry
+stated that holdout profit factors implied win rates of about 13.6% (SPX) and 17.9% (NAS), and that
+a zero-win run of 15 had roughly a 9.5% chance with a real edge. That arithmetic assumed every win
+is a full 10R, which is false: wins are frequently small session-close exits. The actual figures,
+read directly off the locked holdout in `apexalgo_strategy_suite.ipynb`:
+
+| strategy | trades | win rate | PF | max DD | avg hold |
+|---|---|---|---|---|---|
+| `nas_orb` | 155 | **36.8%** | 2.25 | 9.6% | 3.1h |
+| `spx_orb` | 154 | **35.1%** | 1.41 | 19.4% | 3.4h |
+
+So the real win rate is 35-37%, not 14-18%. Derived from those, SPX's average win is about 2.6x its
+average loss and NAS's about 3.9x, confirming that the 10R target is a rare tail outcome and most
+wins are partial session-close exits.
+
+**This makes the pre-fix streak far more damning than was claimed at the time.** At a 35.1% win
+rate, 0 wins in 12 SPX trades has a probability of **0.56%** (about 1 in 179), and 0 in 15 across
+both strategies about **0.14%** (1 in 709). The streak crossed the 5% "something is wrong" line at
+**7 trades**, not the 21 stated on 1 August. The estimate given at the time understated the signal
+by roughly a factor of three and counselled waiting at exactly the point the data was saying to
+investigate. The bug was found by direct audit rather than by the statistic, but the statistic
+should have raised the alarm first, and would have if the win rate had been measured rather than
+inferred. Lesson: read the number off the backtest, never derive it from profit factor alone.
+
+**Discrepancy to resolve:** these logs elsewhere record the holdout PFs as 2.18 (NAS) and 1.58
+(SPX). The notebook's holdout cell reports **2.25 and 1.41**. The train+validation league table in
+the same notebook shows 1.88 and 1.42, so the 1.58 does not obviously come from either. The source
+of the published figures is unknown and should be reconciled rather than guessed at.
+
+**Live benchmark going forward:** expect roughly 1 win in 3. At 25-30 clean trades that is about
+9-11 wins. Materially below that warrants investigation rather than patience.
+
+**Not yet measured:** average win and average loss in pounds, and the longest losing streak the
+backtest itself produced. The last is the most useful benchmark of all, since it says what a normal
+bad patch looks like for these strategies. `stats_row` in the notebooks does not compute any of
+them; a patched version that does is committed as `stats_row_patch.py`, pending a re-run.
 
 This says nothing about whether the edge is real — that remains unproven. It says the losing streak
 was not a fair measurement of it, and the wrong conclusion would have been drawn at 25 trades. It

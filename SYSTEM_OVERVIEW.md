@@ -141,14 +141,35 @@ firewall, so the only way in is Caddy on 443.
 - The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
   locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
   forward-test, not because it's proven.
-- **Dow cannot currently size a trade at all.** As of 1 August 2026 it has taken zero live trades.
-  This is the under-1-unit gate working correctly, not a bug: at 0.25% risk on £10,000 the budget is
-  £25 per trade, and since one unit of US30 moves roughly a dollar per index point, the stop has to
-  be under about 31 points for a single unit to fit. Observed opening ranges give stops of 62 to 270
-  points, so every session is correctly skipped. The gate is not being loosened and `risk_pct` is
-  not being raised, because 0.25% is the setting the strategy cleared the holdout at. The honest
-  conclusion is that this survivor may not be sizeable on a retail-sized account, and the effect
-  gets worse, not better, at the £1,500-2,000 balance planned for real money.
+- **Dow trades rarely by design, and its rate is decaying.** As of 3 August 2026 it has taken zero
+  live trades in roughly 21 trading days. An earlier version of this document called US30 "close to
+  untradeable" at this balance, based on three observed skips. That was an overstatement from too
+  small a sample and is corrected here: the backtest took **101 Dow trades over the holdout, about
+  one every six trading days (~18% of days)**, so infrequent trading is expected behaviour, not a
+  fault. What is real is that zero trades in 21 days is only about 1.7% likely if the backtest rate
+  still held, and there is a mechanism for that: the risk budget buys a *fixed number of points*
+  (£25 at 0.25% ≈ 32 points), while US30 has risen from roughly 40,000 to 52,000, so the same
+  percentage volatility now spans more points and fewer days qualify. The qualifying rate falls as
+  the index rises. Nothing is being loosened to compensate; 0.25% is the setting it cleared the
+  holdout at.
+
+- **Account size is the binding constraint on going live, and this is the most important open
+  problem in the project.** A trade is only taken when one unit fits the risk budget, so the maximum
+  affordable stop scales directly with balance:
+
+  | balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
+  |---|---|---|---|
+  | £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
+  | £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
+  | £1,500 | 4.8 pts | 14.3 pts | 19.1 pts |
+
+  Observed live stops are roughly 46-93 points on NAS and 10-57 on SPX. At the £1,500-2,000 balance
+  previously planned for real money, **NAS would essentially never trade, SPX would trade only on
+  its tightest days, and Dow never**. The £10,000 demo results therefore do not transfer to a small
+  live account: the strategies would not merely underperform, they would barely execute. Either the
+  live account is materially larger than planned, or a broker offering smaller/fractional contract
+  sizes is required, or these strategies are not viable at retail size. This needs deciding before
+  any real money is committed.
 
 ## Outstanding
 
@@ -170,10 +191,18 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   average win, average loss and the longest losing streak. The streak figure is the missing piece:
   it says what a normal bad patch looked like in the backtest, so a live losing run can be compared
   against something measured. The patch is verified to leave all existing metrics unchanged.
-- Reconcile a discrepancy: the docs record holdout PFs of 2.18 (NAS) and 1.58 (SPX), but the
-  notebook's holdout cell reports 2.25 and 1.41. Source of the published figures unknown.
+- **Resolved (3 August 2026):** the docs previously recorded holdout PFs of 2.18 (NAS) and 1.58
+  (SPX). Those figures do not belong to these strategies. `1.58` is US2000 (Russell) at rr=10 /
+  0.15% risk from the batch-8 risk sweep, a variant that was binned; `2.18` appears in none of the
+  notebooks, the nearest value being `2.17` for SPX at rr=5 / 0.15%, also binned. The correct
+  holdout figures for the live strategies come from `apexalgo_strategy_suite.ipynb`: **NAS 2.25,
+  SPX 1.41**. All docs now use these.
+- **Decide the live account size before committing real money** (see Known limitations). At
+  £1,500-2,000 the strategies would barely execute. This is the biggest open question in the
+  project and it is a viability question, not a tuning one.
+- Decide what to do about Dow. It is not broken and trades rarely by design, but its qualifying
+  rate decays as US30 rises. Currently left running to accumulate forward-test data.
 - Both earlier audit questions are now closed: the "duplicate" 31 July entries were the trade log's
   close-date column (Oanda `openTime` confirms 31 July and 27 July), and logged entry prices are
   signal prices rather than fills, with slippage averaging +0.32 points in both directions and every
   P&L reconciling to Oanda's `realizedPL`. Logging the actual fill price is a minor cleanup.
-- Decide what to do about Dow given it cannot size a trade at this balance (see Known limitations).

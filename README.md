@@ -92,12 +92,36 @@ against is now measured rather than estimated: the locked holdout gives `nas_orb
 win in three, or about 9-11 wins across 25-30 trades. Materially below that is a reason to
 investigate rather than wait.
 
-Worth recording plainly, since this repo is meant to show the process rather than a clean story: an
-earlier version of these docs estimated the win rate at 14-18% by inferring it from profit factor,
-assuming every win was a full 10R. That was wrong. Wins are frequently small session-close exits.
-The consequence was that a 12-trade losing streak with a genuine 0.56% probability was written off
-as ordinary variance, when it was in fact a clear signal of the execution bug described above. The
-lesson is to read the number off the backtest rather than derive it.
+### The binding constraint: account size
+
+The most important open problem is not the strategies, it is whether they can be traded at a
+retail account size at all. A trade is only taken when one unit fits the risk budget, so the largest
+affordable stop scales directly with balance:
+
+| balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
+|---|---|---|---|
+| £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
+| £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
+| £1,500 | 4.8 pts | 14.3 pts | 19.1 pts |
+
+Observed live stops run about 46-93 points on NAS and 10-57 on SPX. At the £1,500-2,000 balance
+originally planned for real money, NAS would essentially never trade, SPX would trade only on its
+tightest days, and Dow never. **The £10,000 demo results do not transfer to a small live account**:
+the strategies would not merely underperform, they would barely execute. That needs resolving
+(larger account, a broker with smaller or fractional contract sizes, or accepting these strategies
+are not viable at retail size) before any real money is committed.
+
+Worth recording plainly, since this repo is meant to show the process rather than a clean story:
+two documentation errors were found and corrected on 3 August 2026. First, an earlier version of
+these docs estimated the win rate at 14-18% by inferring it from profit factor, assuming every win
+was a full 10R. That was wrong — wins are frequently small session-close exits — and the
+consequence was that a 12-trade losing streak with a genuine 0.56% probability was written off as
+ordinary variance when it was in fact a clear signal of the execution bug above. Second, the
+holdout profit factors published here as 2.18 (NAS) and 1.58 (SPX) did not belong to these
+strategies at all: 1.58 is US2000 (Russell) at rr=10 / 0.15% risk, a binned variant, and 2.18
+appears nowhere in the notebooks. Both are now corrected to the figures the holdout actually
+produced. The lesson in both cases is to read numbers off the backtest rather than derive or
+transcribe them.
 
 None of this is evidence the edge works — that remains unproven, and one win proves the plumbing
 rather than the strategy. It means the earlier losing run was not a fair measurement. The bug

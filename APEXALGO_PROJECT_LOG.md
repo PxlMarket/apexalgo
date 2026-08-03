@@ -68,7 +68,8 @@ normal for honest research. (The search later continued to 80 tested / 3 survivo
 - Stop at the opposite end of the range; target 10x risk, or close at NY session close.
 - One trade per day, Monday-Friday. NY-anchored timing handles US daylight saving.
 - Risk: NAS 0.75%, SPX 1.0%.
-- Holdout results: NAS profit factor 2.18, SPX 1.58 — both passed on unseen data.
+- Holdout results: both passed on unseen data. (The figures originally recorded here, NAS 2.18 /
+  SPX 1.58, were wrong — see Phase 9. The correct holdout figures are **NAS 2.25, SPX 1.41**.)
 
 ---
 
@@ -174,7 +175,8 @@ take oversized trades that blow the risk budget.
 - Both bots running on the demo, all five bugs fixed.
 - Account down to ~£8,600 from £10,000 — but the biggest losses were from the bugs above
   (oversized trades, wrong-candle timing), not the strategy itself. Those are now fixed.
-- The strategy itself passed honest validation (holdout profit factors NAS 2.18, SPX 1.58).
+- The strategy itself passed honest validation (holdout profit factors NAS 2.25, SPX 1.41; the
+  2.18/1.58 originally written here were transcription errors, see Phase 9).
 - The live forward-test effectively restarts now that the bot finally executes the strategy
   correctly. Need ~25-30 clean trades before judging whether live matches backtest.
 
@@ -383,7 +385,11 @@ part of the sample is not the validated strategy:
 - **Live record: 16 trades, 1 win.** But the 12 pre-fix SPX trades are a **contaminated sample**
   (see Bug 6): every one exited on its stop because the session close never fired. Only trades from
   3 August onward test the strategy as validated, so the 25-30 trade count starts there.
-- Dow structurally cannot size a trade at this account balance.
+- Dow is not broken: it trades rarely by design (~1 in 6 days in the backtest) and its
+  qualifying rate decays as US30 rises. Left running to gather forward-test data.
+- **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
+  previously planned, NAS would essentially never trade and SPX only on its tightest days.
+  This must be resolved before real money.
 - **Live benchmark now measured, not guessed:** holdout win rates are 36.8% (NAS) and 35.1% (SPX),
   i.e. expect roughly 1 win in 3, or 9-11 wins across 25-30 trades. Judge live against that.
 - The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
@@ -461,10 +467,9 @@ investigate. The bug was found by direct audit rather than by the statistic, but
 should have raised the alarm first, and would have if the win rate had been measured rather than
 inferred. Lesson: read the number off the backtest, never derive it from profit factor alone.
 
-**Discrepancy to resolve:** these logs elsewhere record the holdout PFs as 2.18 (NAS) and 1.58
-(SPX). The notebook's holdout cell reports **2.25 and 1.41**. The train+validation league table in
-the same notebook shows 1.88 and 1.42, so the 1.58 does not obviously come from either. The source
-of the published figures is unknown and should be reconciled rather than guessed at.
+**Discrepancy, since resolved (see Phase 9):** these logs elsewhere recorded the holdout PFs as
+2.18 (NAS) and 1.58 (SPX). Those figures belong to binned variants from the batch-8 risk sweep, not
+to these strategies. The correct holdout figures are **2.25 (NAS) and 1.41 (SPX)**.
 
 **Live benchmark going forward:** expect roughly 1 win in 3. At 25-30 clean trades that is about
 9-11 wins. Materially below that warrants investigation rather than patience.
@@ -477,6 +482,70 @@ them; a patched version that does is committed as `stats_row_patch.py`, pending 
 This says nothing about whether the edge is real — that remains unproven. It says the losing streak
 was not a fair measurement of it, and the wrong conclusion would have been drawn at 25 trades. It
 surfaced only because of an apparently unrelated question about why Dow had never traded.
+
+---
+
+## PHASE 9 — Reading the real numbers off the backtest
+*(3 August 2026)*
+
+Three things were chased down after the Bug 6 fix, all of which came from the same root cause:
+figures had been derived or transcribed rather than read off the notebooks.
+
+### The published profit factors were the wrong strategies' numbers
+These logs recorded the holdout PFs as 2.18 (NAS) and 1.58 (SPX). Searching all available
+notebooks:
+- `1.58` does exist, but it is **US2000 (Russell) at rr=10, 0.15% risk** from the batch-8 risk
+  sweep — a variant that was explicitly **binned** for trivial returns.
+- `2.18` appears in **none** of the notebooks. The nearest value is `2.17`, which is SPX at rr=5 /
+  0.15% risk, also binned.
+
+So the figures published for the two strategies actually running live appear to have been lifted
+from the risk-sweep table for rejected variants at a different risk level. The authoritative
+holdout figures, from `apexalgo_strategy_suite.ipynb`, are **NAS 2.25 / SPX 1.41**. How the
+transcription happened is unknown and is not worth inventing an explanation for.
+
+### Dow: an earlier claim in these logs was overstated
+The 24 July entry concluded from three observed skips that US30 was "close to untradeable" at this
+account size. That was too strong a conclusion from too small a sample and is corrected here.
+The backtest took **101 Dow trades over the holdout**, which across roughly 575 holdout weekdays is
+about **one trade every six trading days (~18% of days)**. Infrequent trading is the strategy's
+normal behaviour, not a fault.
+
+What is real: zero live trades in ~21 trading days is only about **1.7% likely** if the backtest
+rate still held, and there is a clear mechanism. The risk budget buys a *fixed number of points*
+(£25 at 0.25% risk ≈ 32 points), but US30 has risen from roughly 40,000 to 52,000, so the same
+percentage volatility now spans more points and fewer days qualify. A 31.8-point stop was 0.080% of
+price at 40,000 and is 0.061% at 52,000. **The qualifying rate decays as the index rises.** Nothing
+is being loosened to compensate. Dow is left running to accumulate forward-test data.
+
+### The finding that matters most: account size is the binding constraint
+Applying the same one-unit test across all three strategies exposes a problem far larger than Dow.
+The maximum affordable stop scales directly with balance:
+
+| balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
+|---|---|---|---|
+| £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
+| £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
+| £1,500 | 4.8 pts | 14.3 pts | 19.1 pts |
+
+Observed live stops are roughly 46-93 points on NAS (from 1-2 unit sizings) and 10-57 on SPX (from
+2-11 unit sizings). At the £1,500-2,000 balance previously planned for real money, **NAS would
+essentially never trade, SPX would trade only on its tightest days, and Dow never**. The £10,000
+demo results do not transfer down: the strategies would not underperform, they would barely
+execute at all.
+
+This is a viability question, not a tuning one, and it has to be answered before any real money is
+committed. The options are a materially larger live account, a broker offering smaller or
+fractional contract sizes, or accepting that these strategies are not tradeable at retail size.
+Raising `risk_pct` to force activity is not an option: the survivors cleared the holdout at their
+current settings.
+
+### Still outstanding
+`stats_row` in the notebooks records no average win, average loss or losing-streak figure. A
+patched version that adds all three is committed as `stats_row_patch.py`, verified to leave every
+existing metric unchanged, but it needs a notebook re-run (which requires the Oanda data fetch) to
+populate. The longest losing streak the backtest itself produced is the single most useful missing
+benchmark for the live review.
 
 ---
 

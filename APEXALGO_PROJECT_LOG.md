@@ -375,25 +375,25 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 3 August 2026)
+## WHERE THINGS STAND (as of 4 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Live record: 16 trades, 1 win.** But the 12 pre-fix SPX trades are a **contaminated sample**
-  (see Bug 6): every one exited on its stop because the session close never fired. Only trades from
-  3 August onward test the strategy as validated, so the 25-30 trade count starts there.
+- **Live record resets to zero (Phase 10).** The previous 16 trades measured a broken
+  session-close exit (Bug 6) and then a whole-unit sizing constraint the backtest never had. They
+  are archived, not deleted. The 25-30 trade count begins with the £2,000 spread bet sub-accounts.
 - Dow is not broken: it trades rarely by design (~1 in 6 days in the backtest) and its
   qualifying rate decays as US30 rises. Left running to gather forward-test data.
 - **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
   previously planned, NAS would essentially never trade and SPX only on its tightest days.
   This must be resolved before real money.
-- **Live benchmark now fully measured** (Phase 9): win rates 36.8% (NAS) / 35.1% (SPX), average
-  wins 2.73R / 1.78R, average losses 0.70R / 0.68R, expectancy +0.56R / +0.18R per trade, and worst
-  backtest losing streaks of 13 / 11. Expect roughly 1 win in 3, and do not treat a losing run
-  shorter than ~11 as evidence of a problem.
+- **Live benchmark, re-measured at live-matched sizing** (Phase 10): NAS 36.8% win rate, PF 1.70,
+  max DD 11.3%, avg win £268 / avg loss £92, worst streak 13. SPX 35.1%, PF 1.40, max DD 17.0%,
+  avg win £242 / avg loss £93, worst streak 11. Expect roughly 1 win in 3, and do not treat a losing
+  run shorter than ~11 as evidence of a problem.
 - The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
 
 ---
@@ -576,6 +576,94 @@ completely independent direction to the log evidence.
 Also worth noting: SPX's expectancy of +0.18R per trade is thin. NAS at +0.56R has considerably
 more margin. That is directly relevant to any broker change, since SPX is the strategy most likely
 to stop working under wider spreads.
+
+---
+
+## PHASE 10 — The sizing mismatch, and moving to spread bet sub-accounts
+*(4 August 2026)*
+
+### The account size problem, and the route out
+At the £1,000-2,000 balance actually planned for real money, none of the three strategies could
+size a position on an Oanda CFD account, which reports `tradeUnitsPrecision: 0` and
+`minimumTradeSize: 1` — whole units only. Research into finer-grained brokers (IG, CMC, Trade
+Nation) raised a serious problem: changing broker means changing the price feed, so the entire
+backtest would need re-validating against different spreads, and SPX at a thin expectancy might not
+survive that.
+
+The resolution was better than switching. **Oanda's own UK spread bet sub-accounts** report
+`minimumTradeSize: 0.01` and `tradeUnitsPrecision: 2`, are reachable through the same v20 REST API,
+and carry the same instruments. Verified directly against a demo spread bet sub-account:
+```
+SPX500_USD | minTradeSize=0.01 | unitsPrecision=2 | marginRate=0.05
+NAS100_USD | minTradeSize=0.01 | unitsPrecision=2 | marginRate=0.05
+US30_USD   | minTradeSize=0.01 | unitsPrecision=2 | marginRate=0.05
+```
+A same-second pricing comparison on NAS100 showed an **identical 1.00 spread** on the CFD and
+spread bet accounts, so the backtest's cost assumptions carry over. Spread betting is also CGT-free
+in the UK. One trap worth recording: a token issued *before* a sub-account exists returns
+`"The provided request was forbidden."` for that account. The account was briefly believed to be
+API-blocked before a freshly issued token proved otherwise.
+
+### The bigger discovery: backtest and live have never sized the same way
+Investigating the above exposed that `nas_orb` and `spx_orb` were validated on sizing the live
+account could never perform. Cell 6 of the batch-1 notebook reads:
+```python
+units = min(round(risk_usd / rpu, 2), cap)   # "Oanda CFDs allow fractional units"
+if units >= 0.1:
+```
+That comment is wrong for a CFD account. Three mismatches existed from day one:
+
+| | backtest | live (CFD) |
+|---|---|---|
+| risk per trade | £200 flat (2% of a £10k baseline) | 0.75% / 1% of running equity |
+| unit precision | 2 decimal places | whole units |
+| minimum size | 0.1 units | 1 unit |
+| session close | 15:45 NY | 15:55 NY |
+
+Compounded, the backtest could afford stops up to ~2,540 points and took every signal; live could
+only afford stops under ~93 points on NAS and took a narrow tight-stop subset. **Live was trading a
+biased subset of the validated strategy**, which explains the low live trade counts far better than
+"the account is too small". This is the same class of fault as Bug 6, present since the beginning,
+and larger.
+
+### Re-validation with live-matched sizing
+`simulate` was patched to take `risk_pct` (fraction of *running* equity, compounding, as the runner
+does) and `min_units`. With defaults it reproduces prior output identically, so published results
+still hold. The holdout was re-run once at the live settings (NAS 0.75%, SPX 1.0%, min 0.01):
+
+| | trades | win rate | PF | max DD | avg win | avg loss | streak | MC dd95 | return |
+|---|---|---|---|---|---|---|---|---|---|
+| `nas_orb` | 155 | 36.8% | **1.70** | 11.3% | £268.11 | £91.51 | 13 | 37.9% | +63.1% |
+| `spx_orb` | 154 | 35.1% | **1.40** | 17.0% | £241.79 | £93.22 | 11 | 33.4% | +37.3% |
+
+**Both still clear the survivor bar** (PF ≥ 1.25, max DD ≤ 25%). Notes on what moved:
+- **Trade counts, win rates and losing streaks are unchanged** (155/154, 36.8%/35.1%, 13/11). The
+  minimum-size gate was never binding *in the backtest* — it took every signal at either floor. The
+  whole selection gap was on the live side.
+- **NAS's profit factor fell from 2.25 to 1.70**, which is not scaling since PF is a ratio. It is
+  compounding: sizing off running equity means position size grows after a winning run, so where
+  losses fall in the sequence now matters. Its win/loss ratio dropped from 3.88 to 2.93. Flat-£200
+  sizing was hiding real sequence risk. SPX barely moved (1.41 → 1.40) as it compounds far less.
+- **Every risk measure improved** (drawdowns, Monte Carlo 95th percentile, average loss), as
+  expected when risking 0.75-1% instead of 2%.
+
+Because risk is now a fraction of equity and no trades are filtered, these percentage returns carry
+to a £2,000 account unchanged.
+
+### Live changes made
+- `runner.py`: `units_precision` and `min_units` config keys (defaulting to 0 and 1, so existing
+  CFD configs are untouched); sizing floors to precision rather than truncating to whole units, and
+  never rounds up past the risk budget; the session close moved to **15:45 NY** to match the
+  backtest, and the check became at-or-after rather than a five-minute window — the old
+  `hour == 15 and minute >= 55` gave a second route to riding overnight if the bot disconnected
+  across those five minutes.
+
+### The forward test restarts from zero
+Everything before this point measured something other than the strategy: first a broken
+session-close exit (Bug 6), then a whole-unit sizing constraint the backtest never had. Combined
+with the move to £2,000 spread bet sub-accounts, the honest trade count restarts at zero. The
+previous 16 trades are archived with a note on what each phase was actually measuring, rather than
+deleted.
 
 ---
 

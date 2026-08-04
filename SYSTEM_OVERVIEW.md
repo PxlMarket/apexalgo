@@ -42,8 +42,9 @@ signal: risk sizing, order placement, tracking the open trade, detecting closes,
 persisting state, the daily-loss and drawdown kill switches, NY-close liquidation, Discord alerts,
 reconnect handling, and a status heartbeat for the dashboard. The universal risk gates live here
 and apply to every strategy:
-- skip the trade if the risk-based size rounds below one unit (the same fix that stopped oversized
-  live trades on the old bot)
+- skip the trade if the risk-based size falls below `min_units` (the same fix that stopped oversized
+  live trades on the old bot). Sizing floors to the account's unit precision and never rounds up,
+  which would push the position past the risk budget
 - cap size by available margin
 - reject a stop that's too tight relative to price, which would otherwise balloon the size
 
@@ -90,6 +91,11 @@ Each strategy is one JSON file in `configs/`. Fields:
 - `risk_pct`, `enabled`
 - `max_daily_loss_pct`, `max_drawdown_pct`, `baseline_equity`
 - `discord_webhook_url`
+- `units_precision`, `min_units` — position-size granularity. Default 0 and 1 (whole units, as
+  an Oanda CFD account requires). A spread bet sub-account reports `tradeUnitsPrecision: 2` and
+  `minimumTradeSize: 0.01`, so those configs set 2 and 0.01, matching what the backtest sizes at.
+- `ny_close_hour`, `ny_close_minute` — session-close liquidation, default 15:45 NY to match the
+  backtest's `strat_ny_orb`. The check is at-or-after, not a fixed window.
 - `params` (strategy-specific, e.g. `target_r` for the ORB)
 
 A sanitised template is committed as `configs.example.json`. The real config files hold the live
@@ -104,6 +110,67 @@ session secret).
 - `-003`: SPX500 ORB, 1% risk
 - `-004`: US30 (Dow) ORB, 0.25% risk, 5R target (low-confidence survivor, forward-testing)
 - `-005`: spare
+
+## Running it
+
+The manager and dashboard run as systemd services on the VPS.
+
+```
+systemctl status apexalgo      # the strategy manager
+systemctl status apexdash      # the dashboard
+journalctl -u apexalgo -f      # live logs from all strategies
+```
+
+Adding a strategy: either drop a JSON file in `configs/`, or use the dashboard's Add form. The
+account must already exist on Oanda (the system assigns strategies to accounts, it does not create
+them). The manager picks up the change within about fifteen seconds.
+
+Access: the dashboard is served over HTTPS on its own domain. Caddy runs as a reverse proxy in
+front of it (`localhost:8090`), terminates TLS with an auto-renewing Let's Encrypt certificate, and
+is the only thing exposed publicly — the raw dashboard port is closed to the internet in the VPS
+firewall, so the only way in is Caddy on 443.
+
+## What it deliberately does not do
+
+- No news filter. It was never backtested, and a live-only filter would break the match between
+  live and backtest.
+- Strategy logic is never editable from the dashboard, only config values are. Logic stays in
+  version-controlled files so a live bot can't be broken from a web form.
+- The dashboard does not create Oanda accounts. Sub-accounts are made in the Oanda web UI.
+
+## Known limitations
+
+- At small live balances (£1,500 to £2,000 rather than £10,000 demo), position sizing gets tight
+  and several strategies will skip many trades because the size rounds below one unit. Expected and
+  safer than forcing oversized trades, but live results at a small balance won't mirror the
+  £10,000 backtests.
+- The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
+  locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
+  forward-test, not because it's proven.
+- **Dow trades rarely by design, and its rate is decaying.** As of 3 August 2026 it has taken zero
+  live trades in roughly 21 trading days. An earlier version of this document called US30 "close to
+  untradeable" at this balance, based on three observed skips. That was an overstatement from too
+  small a sample and is corrected here: the backtest took **101 Dow trades over the holdout, about
+  one every six trading days (~18% of days)**, so infrequent trading is expected behaviour, not a
+  fault. What is real is that zero trades in 21 days is only about 1.7% likely if the backtest rate
+  still held, and there is a mechanism for that: the risk budget buys a *fixed number of points*
+  (£25 at 0.25% ≈ 32 points), while US30 has risen from roughly 40,000 to 52,000, so the same
+  percentage volatility now spans more points and fewer days qualify. The qualifying rate falls as
+  the index rises. Nothing is being loosened to compensate; 0.25% is the setting it cleared the
+  holdout at.
+
+- **Account size, resolved (4 August 2026).** A trade is only taken when the minimum tradeable size
+  fits the risk budget. On an Oanda CFD account that minimum is 1 whole unit, which at £1,000-2,000
+  exceeds the budget on nearly every setup, so the strategies were effectively untradeable at the
+  balance planned for real money. Oanda's UK **spread bet sub-accounts** report
+  `minimumTradeSize: 0.01` / `tradeUnitsPrecision: 2`, use the same v20 API and instruments, and
+  quoted an identical spread to the CFD account in a same-second comparison. At 0.01 precision all
+  three strategies size correctly at £1,000-2,000 with actual risk landing within pennies of the
+  intended budget. Note the token trap: a token issued before a sub-account exists returns
+  `"The provided request was forbidden."` for it, which looks like an API block but is not.
+- **Dow remains the tightest fit.** At £1,000 its 0.01-unit floor only affords stops up to ~317
+  points, and 270-point opening ranges have been observed live, so wide Dow days will still skip at
+  the smallest balances. NAS and SPX have far more headroom.
 
 ## Running it
 
@@ -182,13 +249,14 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   It now closes only the side holding units, returns success/failure, retries a failed close, and
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
-- Accumulate 25-30 clean live trades and judge live-vs-backtest, **counting from 3 August 2026**.
-  The pre-fix record (15 trades, 0 wins) is a contaminated sample: those trades exited on stops the
-  backtest would have closed at the session close, so they do not measure the strategy.
-  The benchmark is the locked holdout, now fully measured: `nas_orb` 36.8% win rate, avg win 2.73R,
-  avg loss 0.70R, expectancy +0.56R, worst losing streak 13. `spx_orb` 35.1%, avg win 1.78R, avg
-  loss 0.68R, expectancy +0.18R, worst losing streak 11. Expect about 1 win in 3, and treat a losing
-  run shorter than ~11 as normal rather than as evidence of a fault.
+- Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
+  live-vs-backtest. **The count restarts from zero on 4 August 2026**: the previous 16 trades
+  measured a broken session-close exit and then a whole-unit sizing constraint the backtest never
+  had, so they do not measure the strategy. They are archived, not deleted.
+  The benchmark is the locked holdout re-run at live-matched sizing: `nas_orb` 36.8% win rate, PF
+  1.70, max DD 11.3%, avg win £268 / avg loss £92, worst losing streak 13. `spx_orb` 35.1%, PF 1.40,
+  max DD 17.0%, avg win £242 / avg loss £93, worst losing streak 11. Expect about 1 win in 3, and
+  treat a losing run shorter than ~11 as normal rather than as evidence of a fault.
 - **Done (3 August 2026):** the notebooks were re-run with the patched `stats_row`
   (`stats_row_patch.py`) to capture average win, average loss and longest losing streak. All
   pre-existing metrics came back identical, confirming the patch was non-destructive.

@@ -62,13 +62,23 @@ class Runner:
         self.account_id = c["account_id"]
         self.risk_pct = c["risk_pct"]
         self.max_units = c.get("max_units", 100)
+        # Position-size granularity. Defaults reproduce the old whole-unit
+        # behaviour, so existing CFD configs are unaffected. An Oanda spread-bet
+        # sub-account reports minimumTradeSize 0.01 / tradeUnitsPrecision 2, so
+        # those accounts should set units_precision 2 and min_units 0.01 — which
+        # is what the backtest sizes at.
+        self.units_precision = int(c.get("units_precision", 0))
+        self.min_units = float(c.get("min_units", 1.0))
         self.min_or_fraction = c.get("min_or_fraction", 0.0010)
         self.margin_safety_fraction = c.get("margin_safety_fraction", 0.5)
         self.max_daily_loss_pct = c.get("max_daily_loss_pct", 0.04)
         self.max_drawdown_pct = c.get("max_drawdown_pct", 0.30)
         self.baseline_equity = c.get("baseline_equity", 10000.0)
         self.ny_close_hour = c.get("ny_close_hour", 15)
-        self.ny_close_minute = c.get("ny_close_minute", 55)
+        # 15:45 NY matches the backtest's liquidation point in strat_ny_orb
+        # (`if tn.hour*60+tn.minute >= 15*60+45: return {"close": True}`).
+        # It was 15:55 live, a 10-minute live/backtest gap.
+        self.ny_close_minute = c.get("ny_close_minute", 45)
         self.poll_seconds = c.get("poll_seconds", 20)
         self.account_ccy = c.get("account_currency", "GBP")
         self.ccy_symbol = c.get("currency_symbol", "\u00a3")
@@ -210,6 +220,21 @@ class Runner:
         return True, "ok"
 
     # ---- execution ----
+    def _floor_units(self, u):
+        """Floor a size to the account's unit precision.
+
+        Always floors, never rounds up: rounding up could push the position
+        past the risk budget. Returns an int when precision is 0 so the order
+        payload serialises as "2" rather than "2.0", which whole-unit
+        instruments require.
+        """
+        if u <= 0:
+            return 0 if self.units_precision <= 0 else 0.0
+        if self.units_precision <= 0:
+            return int(u)
+        f = 10 ** self.units_precision
+        return int(u * f) / f
+
     def _size_and_enter(self, intent, equity):
         """Apply universal risk gates, size, place order. intent has direction,
         entry, stop_loss, take_profit already set by the strategy."""
@@ -233,14 +258,15 @@ class Runner:
         gbp_per_usd = self.broker.gbp_conversion()
         risk_ccy = equity * self.risk_pct
         risk_usd = risk_ccy / gbp_per_usd
-        raw_units = int(risk_usd / rpu)
+        raw_units = self._floor_units(risk_usd / rpu)
 
-        # GATE 2: under-1-unit skip (stop so wide 1 unit exceeds risk budget)
-        if raw_units < 1:
-            self.log.info(f"Skip: stop too wide ({rpu:.1f} pts), 1 unit exceeds "
-                          f"{self.risk_pct*100:.2f}% risk budget")
+        # GATE 2: under-minimum skip (stop so wide the smallest tradeable size
+        # would exceed the risk budget). Matches the backtest's min_units gate.
+        if raw_units < self.min_units:
+            self.log.info(f"Skip: stop too wide ({rpu:.1f} pts), {self.min_units} unit(s) "
+                          f"exceeds {self.risk_pct*100:.2f}% risk budget")
             self.notifier.embed("NO TRADE - STOP TOO WIDE",
-                                f"{rpu:.0f}-pt stop; 1 unit would exceed risk budget. "
+                                f"{rpu:.0f}-pt stop; minimum size would exceed risk budget. "
                                 "Skipped (matches backtest).", 0x95A5A6)
             return
 
@@ -251,13 +277,13 @@ class Runner:
         if info and info["price"] and info["margin_available"] > 0:
             per_unit_margin = info["price"] * (info["margin_rate"] or 0.05)
             if per_unit_margin > 0:
-                affordable = int((info["margin_available"] *
-                                  self.margin_safety_fraction) / per_unit_margin)
+                affordable = self._floor_units((info["margin_available"] *
+                                                self.margin_safety_fraction) / per_unit_margin)
                 if affordable < units:
                     self.log.info(f"Margin cap: {units} -> {affordable}")
                     units = affordable
-        if units < 1:
-            self.log.info("Skip: cannot afford 1 unit within margin safety")
+        if units < self.min_units:
+            self.log.info("Skip: cannot afford minimum size within margin safety")
             self.notifier.embed("NO TRADE - INSUFFICIENT MARGIN",
                                 "Size below minimum after margin cap.", 0x95A5A6)
             return
@@ -322,7 +348,10 @@ class Runner:
         if self._ny_close_attempted_date == today:
             return
         now_ny = datetime.now(timezone.utc).astimezone(NY_TZ)
-        if now_ny.hour == self.ny_close_hour and now_ny.minute >= self.ny_close_minute:
+        # At-or-after, matching the backtest. The old `hour == 15 and minute >= 55`
+        # only fired inside a 5-minute window, so a disconnect across it meant the
+        # position rode overnight. Anything at/after the cutoff now closes it.
+        if (now_ny.hour * 60 + now_ny.minute) >= (self.ny_close_hour * 60 + self.ny_close_minute):
             pos = self.broker.has_open_position()
             if pos is True:
                 self.log.info("NY close, liquidating.")

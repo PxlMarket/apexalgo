@@ -76,22 +76,30 @@ Things these numbers settle:
 `metrics()` function rather than `stats_row`, so the patch does not drop in. Its 101 trades at a
 9.9% win rate remain the reason it is flagged low-confidence.
 
-## Live tradeability caveat (added 3 August 2026)
+## Live-matched re-run (4 August 2026)
 
-Clearing the holdout is not the same as being tradeable at a given account size. A trade is only
-taken when one unit fits the risk budget, so the largest affordable stop scales with balance:
+The figures above were produced at a flat £200 risk per trade (2% of a £10k baseline) with a
+0.1-unit floor. The live runner sizes off a percentage of *running* equity, so the holdout was
+re-run once with `simulate(..., risk_pct=..., min_units=0.01)` to match. `simulate` was verified to
+reproduce its previous output exactly when left at old defaults, so nothing above is invalidated.
 
-| balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
-|---|---|---|---|
-| £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
-| £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
-| £1,000 | 3.2 pts | 9.5 pts | 12.7 pts |
+| strategy | trades | win rate | PF | max DD | avg win | avg loss | streak | MC dd95 | return |
+|---|---|---|---|---|---|---|---|---|---|
+| `nas_orb` | 155 | 36.8% | 1.70 | 11.3% | £268.11 | £91.51 | 13 | 37.9% | +63.1% |
+| `spx_orb` | 154 | 35.1% | 1.40 | 17.0% | £241.79 | £93.22 | 11 | 33.4% | +37.3% |
 
-Observed live stops run roughly 46-93 points on NAS and 10-57 on SPX. At £1,000-2,000 on Oanda
-CFD sizing, NAS would essentially never trade, SPX only on its tightest days, and Dow never. These
-survivors are validated but not currently sizeable at a small retail balance — an open problem
-requiring a larger account, finer contract granularity (e.g. spread betting, subject to
-re-validating against that broker's spreads), or accepting they are not viable at that size.
+**Both still clear the survivor bar.** What moved and why:
+- Trade counts, win rates and losing streaks are **unchanged**. The minimum-size gate was never
+  binding in the backtest at either floor — it took every signal. The trade-selection gap was
+  entirely on the live side, where whole-unit sizing discarded wide-stop setups.
+- NAS's PF fell 2.25 → 1.70. Not scaling (PF is a ratio) but **compounding**: sizing off running
+  equity means position size grows after a winning run, so where losses land in the sequence
+  matters. Its win/loss ratio fell 3.88 → 2.93. Flat-£200 sizing was hiding that sequence risk.
+  SPX barely moved (1.41 → 1.40) as it compounds far less.
+- Every risk measure improved, as expected at 0.75-1% risk rather than 2%.
+
+Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
+£2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
 ## Notes on specific results worth remembering
 

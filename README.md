@@ -85,43 +85,46 @@ session close was flattened correctly (`Position closed (longUnits)`) for +£63.
 roughly 0.7-1.1R rather than the 10R target, exactly as the strategy specifies. It was the first
 trade in the live record that did not exit on its stop.
 
-The live record now stands at 16 trades, 1 win, but only trades from 3 August onward test the
-strategy as validated, so the 25-30 trade review starts from there. The benchmark to judge it
-against is measured, not estimated — taken from the locked holdout:
+The live forward test **restarts from zero on 4 August 2026**. Everything before that measured
+something other than the strategy: first a broken session-close exit (see below), then a whole-unit
+sizing constraint the backtest never had. The previous 16 trades are archived with a note on what
+each phase was actually measuring, rather than deleted.
 
-| strategy | trades | win rate | avg win | avg loss | expectancy | worst losing streak |
-|---|---|---|---|---|---|---|
-| `nas_orb` | 155 | 36.8% | 2.73R | 0.70R | +0.56R/trade | 13 |
-| `spx_orb` | 154 | 35.1% | 1.78R | 0.68R | +0.18R/trade | 11 |
+The benchmark to judge the restart against is measured, taken from the locked holdout re-run at the
+sizing the live system actually uses (risk as a % of running equity, 0.01-unit minimum):
+
+| strategy | trades | win rate | PF | max DD | avg win | avg loss | worst losing streak | return |
+|---|---|---|---|---|---|---|---|---|
+| `nas_orb` | 155 | 36.8% | 1.70 | 11.3% | £268 | £92 | 13 | +63.1% |
+| `spx_orb` | 154 | 35.1% | 1.40 | 17.0% | £242 | £93 | 11 | +37.3% |
 
 So: expect roughly one win in three, most wins are partial session-close exits rather than the 10R
 target, and **a losing run of up to 11-13 trades is normal behaviour** — the backtest itself
-produced runs that long. SPX's +0.18R expectancy is thin and leaves little margin for wider
-spreads; NAS at +0.56R is more robust.
+produced runs that long.
 
-These figures also corroborate the execution bug independently. The backtest's average *losing*
-trade is 0.68R rather than a full 1R, because many losers are closed at the session close before
-reaching the stop. Live losing trades averaged 0.98R — full stops every time, about 45% larger than
-the backtest's — which is precisely what a broken session-close exit produces.
+### Account size, and why the sizing was wrong
 
-### The binding constraint: account size
+The strategies could not size a position at the £1,000-2,000 balance planned for real money: an
+Oanda CFD account trades whole units only (`tradeUnitsPrecision: 0`, `minimumTradeSize: 1`), so at
+that balance a single unit exceeds the risk budget on almost every setup. Oanda's own UK **spread
+bet sub-accounts** resolve it — `minimumTradeSize: 0.01`, same v20 API, same instruments, and a
+same-second pricing check showed an identical spread to the CFD account, so the backtest's cost
+assumptions carry over.
 
-The most important open problem is not the strategies, it is whether they can be traded at a
-retail account size at all. A trade is only taken when one unit fits the risk budget, so the largest
-affordable stop scales directly with balance:
+Investigating that exposed a larger problem: **the backtest and the live system had never sized
+positions the same way.** The backtest risked a flat £200 per trade with 2-decimal precision and a
+0.1-unit floor; live risked 0.75-1% of running equity in whole units with a 1-unit floor. The
+backtest could afford stops up to ~2,540 points and took every signal; live could only afford stops
+under ~93 points and took a narrow tight-stop subset. Live was trading a biased subset of the
+strategy that was validated, which explains the low live trade counts far better than the account
+being small.
 
-| balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
-|---|---|---|---|
-| £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
-| £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
-| £1,500 | 4.8 pts | 14.3 pts | 19.1 pts |
-
-Observed live stops run about 46-93 points on NAS and 10-57 on SPX. At the £1,500-2,000 balance
-originally planned for real money, NAS would essentially never trade, SPX would trade only on its
-tightest days, and Dow never. **The £10,000 demo results do not transfer to a small live account**:
-the strategies would not merely underperform, they would barely execute. That needs resolving
-(larger account, a broker with smaller or fractional contract sizes, or accepting these strategies
-are not viable at retail size) before any real money is committed.
+The engine was patched to size off running equity with a configurable minimum (verified to
+reproduce prior results exactly when left at its old defaults), and the holdout re-run once at live
+settings. Both strategies still clear the survivor bar. The notable change is NAS's profit factor
+falling from 2.25 to 1.70 — not scaling, but compounding: sizing off running equity means position
+size grows after a winning run, so where losses land in the sequence now matters. Flat-£200 sizing
+had been hiding that sequence risk.
 
 Worth recording plainly, since this repo is meant to show the process rather than a clean story:
 two documentation errors were found and corrected on 3 August 2026. First, an earlier version of

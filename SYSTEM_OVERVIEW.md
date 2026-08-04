@@ -104,12 +104,30 @@ session secret).
 
 ## Account mapping
 
-- `-001` (main): kept empty, reserved as a "graduation" account for a strategy fully trusted to run
-  on the primary account.
-- `-002`: NAS100 ORB, 0.75% risk
-- `-003`: SPX500 ORB, 1% risk
-- `-004`: US30 (Dow) ORB, 0.25% risk, 5R target (low-confidence survivor, forward-testing)
-- `-005`: spare
+Live strategies run on **spread bet** sub-accounts (V20, GBP, £2,000 each) as of 4 August 2026.
+Spread bet accounts allow 0.01-unit sizing, which the CFD accounts do not.
+
+- `-006`: NAS100 ORB, 0.75% risk
+- `-007`: SPX500 ORB, 1% risk
+- `-008`: US30 (Dow) ORB, 0.25% risk, 5R target (low-confidence survivor, forward-testing)
+
+Retired: `-001` (main, kept empty as a "graduation" account), `-002`/`-003`/`-004` (the CFD
+accounts used for the July forward test), `-005` (spare).
+
+## Operational rules learned the hard way
+
+- **Only archive or delete `state_*.json` outside market hours.** `day_committed` in the strategy
+  state is what stops a restart re-firing the day's signal. Wiping it during an open New York
+  session makes the runner find that day's 09:30 candle still in its history and enter at whatever
+  time it restarts. This happened on 4 August 2026 and produced two invalid entries, one rejected by
+  the broker and one filled.
+- **Compare position sizes as floats, never ints.** `int(float("0.92"))` is 0, so integer
+  comparisons make any sub-1-unit position invisible. This broke open-position detection the day
+  fractional sizing went live (Bug 7).
+- **Regenerate the API token after creating sub-accounts.** A token issued before an account exists
+  returns `"The provided request was forbidden."` for it, which looks like an API-level block.
+- **Check the broker's own record against what the bot believes.** Querying `/openPositions`
+  directly and comparing it to the runner's log is what exposed both Bug 6 and Bug 7.
 
 ## Running it
 
@@ -140,71 +158,9 @@ firewall, so the only way in is Caddy on 443.
 
 ## Known limitations
 
-- At small live balances (£1,500 to £2,000 rather than £10,000 demo), position sizing gets tight
-  and several strategies will skip many trades because the size rounds below one unit. Expected and
-  safer than forcing oversized trades, but live results at a small balance won't mirror the
-  £10,000 backtests.
-- The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
-  locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
-  forward-test, not because it's proven.
-- **Dow trades rarely by design, and its rate is decaying.** As of 3 August 2026 it has taken zero
-  live trades in roughly 21 trading days. An earlier version of this document called US30 "close to
-  untradeable" at this balance, based on three observed skips. That was an overstatement from too
-  small a sample and is corrected here: the backtest took **101 Dow trades over the holdout, about
-  one every six trading days (~18% of days)**, so infrequent trading is expected behaviour, not a
-  fault. What is real is that zero trades in 21 days is only about 1.7% likely if the backtest rate
-  still held, and there is a mechanism for that: the risk budget buys a *fixed number of points*
-  (£25 at 0.25% ≈ 32 points), while US30 has risen from roughly 40,000 to 52,000, so the same
-  percentage volatility now spans more points and fewer days qualify. The qualifying rate falls as
-  the index rises. Nothing is being loosened to compensate; 0.25% is the setting it cleared the
-  holdout at.
-
-- **Account size, resolved (4 August 2026).** A trade is only taken when the minimum tradeable size
-  fits the risk budget. On an Oanda CFD account that minimum is 1 whole unit, which at £1,000-2,000
-  exceeds the budget on nearly every setup, so the strategies were effectively untradeable at the
-  balance planned for real money. Oanda's UK **spread bet sub-accounts** report
-  `minimumTradeSize: 0.01` / `tradeUnitsPrecision: 2`, use the same v20 API and instruments, and
-  quoted an identical spread to the CFD account in a same-second comparison. At 0.01 precision all
-  three strategies size correctly at £1,000-2,000 with actual risk landing within pennies of the
-  intended budget. Note the token trap: a token issued before a sub-account exists returns
-  `"The provided request was forbidden."` for it, which looks like an API block but is not.
-- **Dow remains the tightest fit.** At £1,000 its 0.01-unit floor only affords stops up to ~317
-  points, and 270-point opening ranges have been observed live, so wide Dow days will still skip at
-  the smallest balances. NAS and SPX have far more headroom.
-
-## Running it
-
-The manager and dashboard run as systemd services on the VPS.
-
-```
-systemctl status apexalgo      # the strategy manager
-systemctl status apexdash      # the dashboard
-journalctl -u apexalgo -f      # live logs from all strategies
-```
-
-Adding a strategy: either drop a JSON file in `configs/`, or use the dashboard's Add form. The
-account must already exist on Oanda (the system assigns strategies to accounts, it does not create
-them). The manager picks up the change within about fifteen seconds.
-
-Access: the dashboard is served over HTTPS on its own domain. Caddy runs as a reverse proxy in
-front of it (`localhost:8090`), terminates TLS with an auto-renewing Let's Encrypt certificate, and
-is the only thing exposed publicly — the raw dashboard port is closed to the internet in the VPS
-firewall, so the only way in is Caddy on 443.
-
-## What it deliberately does not do
-
-- No news filter. It was never backtested, and a live-only filter would break the match between
-  live and backtest.
-- Strategy logic is never editable from the dashboard, only config values are. Logic stays in
-  version-controlled files so a live bot can't be broken from a web form.
-- The dashboard does not create Oanda accounts. Sub-accounts are made in the Oanda web UI.
-
-## Known limitations
-
-- At small live balances (£1,500 to £2,000 rather than £10,000 demo), position sizing gets tight
-  and several strategies will skip many trades because the size rounds below one unit. Expected and
-  safer than forcing oversized trades, but live results at a small balance won't mirror the
-  £10,000 backtests.
+- Position sizing at small balances was the binding constraint on ever going live, and is resolved
+  by the move to spread bet sub-accounts (0.01-unit minimum). On a CFD account, whole-unit sizing at
+  £1,000-2,000 skipped nearly every setup. See below.
 - The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
   locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
   forward-test, not because it's proven.

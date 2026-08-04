@@ -657,6 +657,59 @@ to a £2,000 account unchanged.
   backtest, and the check became at-or-after rather than a five-minute window — the old
   `hour == 15 and minute >= 55` gave a second route to riding overnight if the bot disconnected
   across those five minutes.
+- `broker.py`: unit comparisons changed from `int(float(...))` to `abs(float(...)) > 0` in
+  `has_open_position()` and `close_position()` (see Bug 7).
+- Three £2,000 Oanda **spread bet** sub-accounts, one per strategy, each config carrying
+  `units_precision: 2` and `min_units: 0.01`. Note a new API token is required after creating
+  sub-accounts: a token issued earlier returns 403 for them.
+
+### Bug 7 — fractional positions read as "flat" (found and fixed 4 August 2026)
+Introduced by the move to fractional sizing, and caught within hours of it going live.
+
+`has_open_position()` had always tested units with `int(float(...)) != 0`, which was harmless while
+every position was a whole number of units. The `close_position()` rewrite for Bug 6 copied the same
+pattern when deciding which side to close. Once positions could be fractional,
+**`int(float("0.92"))` evaluates to 0**, so any position smaller than one unit was invisible:
+
+- `has_open_position()` returned False while a position was open, so the session close never fired
+- `close_position()` built an empty payload and returned True reporting "already flat" without
+  closing anything
+
+At a £2,000 balance almost every position is under one unit, so this would have broken the session
+close on effectively every trade — Bug 6 again by a different mechanism, with the same symptom of
+trades riding to their stops.
+
+**How it surfaced.** The log said `NY close, position already closed.` while a direct query to
+Oanda's `/openPositions` showed `"units": "0.92"` open on SPX500. Checking the broker's own record
+against what the bot believed is the same technique that exposed Bug 6.
+
+**Fix:** compare units as floats (`abs(float(...)) > 0`) in both places. Verified against the exact
+payload the live account returned, plus a 0.02-unit short and a genuinely flat account. Confirmed
+live immediately after deploying: `NY close, liquidating.` → `Position closed (longUnits).` →
+`Trade closed: WIN exit=7757.90 pnl=+7.99`.
+
+**Lesson:** when a system's assumptions change (whole units → fractional), grep for every place the
+old assumption is encoded. `int()` on a quantity is a silent truncation, not a type conversion.
+
+### Incident — restart contamination from wiping state mid-session
+Archiving `state_*.json` during an open New York session reset `day_committed` to false. On restart
+each runner found that day's 09:30 candle still in its candle history and re-fired the day's entry
+at ~20:38 UTC (16:38 NY), hours outside the 09:45 entry window.
+
+- Dow's order was **rejected** by Oanda (`STOP_LOSS_ON_FILL_LOSS` — the stop was already breached by
+  current price). The Bug 1 fix meant it committed the day flag before ordering, so it did not
+  retry-loop.
+- SPX's order **filled**, producing a 0.92-unit long that was not a valid ORB entry. It was later
+  flattened for +£7.99 once Bug 7 was fixed.
+
+Neither counts as a live trade. Both were removed from the trade logs. The small residual balance
+difference on the SPX account (£1,999.11 rather than £2,000.00) is left as-is and recorded here
+rather than reset, since editing a balance to look tidy is exactly what this project exists not to
+do.
+
+**Operational rule added:** archive or delete state files **outside market hours only**.
+`day_committed` is what prevents a restart re-firing the day's signal; wiping it mid-session makes a
+runner act on a stale opening range at whatever time it comes back up.
 
 ### The forward test restarts from zero
 Everything before this point measured something other than the strategy: first a broken

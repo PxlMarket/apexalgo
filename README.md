@@ -85,7 +85,8 @@ session close was flattened correctly (`Position closed (longUnits)`) for +£63.
 roughly 0.7-1.1R rather than the 10R target, exactly as the strategy specifies. It was the first
 trade in the live record that did not exit on its stop.
 
-The live forward test **restarts from zero on 4 August 2026**. Everything before that measured
+The live forward test **restarts from zero on 4 August 2026**, on three £2,000 Oanda spread bet
+sub-accounts (0.01-unit sizing, which the CFD accounts do not allow). Everything before that measured
 something other than the strategy: first a broken session-close exit (see below), then a whole-unit
 sizing constraint the backtest never had. The previous 16 trades are archived with a note on what
 each phase was actually measuring, rather than deleted.

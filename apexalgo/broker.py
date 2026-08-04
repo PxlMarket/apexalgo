@@ -150,8 +150,10 @@ class OandaBroker:
             self._api.request(r)
             for pos in r.response.get("positions", []):
                 if pos["instrument"] == self.instrument:
-                    if int(float(pos["long"]["units"])) != 0 or \
-                       int(float(pos["short"]["units"])) != 0:
+                    # float, NOT int: a spread-bet position of 0.92 units
+                    # truncates to 0 under int() and reads as "flat".
+                    if abs(float(pos["long"]["units"])) > 0 or \
+                       abs(float(pos["short"]["units"])) > 0:
                         return True
             return False
         except Exception as e:
@@ -246,9 +248,11 @@ class OandaBroker:
             for pos in rp.response.get("positions", []):
                 if pos["instrument"] != self.instrument:
                     continue
-                if int(float(pos["long"]["units"])) != 0:
+                # float, NOT int: 0.92 units truncates to 0 under int(), which
+                # would build an empty payload and wrongly report "already flat".
+                if abs(float(pos["long"]["units"])) > 0:
                     data["longUnits"] = "ALL"
-                if int(float(pos["short"]["units"])) != 0:
+                if abs(float(pos["short"]["units"])) > 0:
                     data["shortUnits"] = "ALL"
 
             if not data:

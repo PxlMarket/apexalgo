@@ -1475,8 +1475,8 @@ function paint(el, s){
 
   const eq = (s.equity || []).map(p => typeof p === 'number' ? p : p.v).filter(v => v != null);
   const lineColor = daily < 0 ? RED : GREEN;
+  let ch = charts.get(s.name);
   if (eq.length > 1){
-    let ch = charts.get(s.name);
     if (!ch){
       ch = makeChart(el.querySelector('canvas'), eq, lineColor);
       charts.set(s.name, ch);
@@ -1486,6 +1486,13 @@ function paint(el, s){
       ch.data.datasets[0].borderColor = lineColor;
       ch.update('none');
     }
+  } else if (ch){
+    // No equity data (e.g. the trade log was reset). Without this the chart
+    // keeps its last drawing forever, showing a curve for a strategy with
+    // zero trades.
+    ch.data.labels = [];
+    ch.data.datasets[0].data = [];
+    ch.update('none');
   }
 }
 

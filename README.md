@@ -85,8 +85,15 @@ session close was flattened correctly (`Position closed (longUnits)`) for +£63.
 roughly 0.7-1.1R rather than the 10R target, exactly as the strategy specifies. It was the first
 trade in the live record that did not exit on its stop.
 
-The live forward test **restarts from zero on 4 August 2026**, on three £2,000 Oanda spread bet
-sub-accounts (0.01-unit sizing, which the CFD accounts do not allow). Everything before that measured
+The live forward test **restarted from zero on 5 August 2026**, on three £2,000 Oanda spread bet
+sub-accounts (0.01-unit sizing, which the CFD accounts do not allow).
+
+**Live so far (7 August 2026): 7 trades, 2 wins, −£42.51.** Far too small a sample to say anything
+about the edge — a 2-in-7 win rate has a 51% probability at the 36% benchmark. The useful early
+signal is not the P&L but the shape of the results: the average loss is **0.76R against a backtest
+0.68-0.70R**, the one large win **+2.04R against a backtest 1.78-2.73R**, and half the exits are at
+the session close rather than the stop, exactly as the backtest predicts for a 10R target that
+rarely fires. That is the first evidence that live execution reproduces the validated strategy. Everything before that measured
 something other than the strategy: first a broken session-close exit (see below), then a whole-unit
 sizing constraint the backtest never had. The previous 16 trades are archived with a note on what
 each phase was actually measuring, rather than deleted.

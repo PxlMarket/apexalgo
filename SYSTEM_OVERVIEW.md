@@ -176,23 +176,33 @@ firewall, so the only way in is Caddy on 443.
   the index rises. Nothing is being loosened to compensate; 0.25% is the setting it cleared the
   holdout at.
 
-- **Account size is the binding constraint on going live, and this is the most important open
-  problem in the project.** A trade is only taken when one unit fits the risk budget, so the maximum
-  affordable stop scales directly with balance:
+- **Account size, resolved (4 August 2026).** A trade is only taken when the minimum tradeable size
+  fits the risk budget. On a CFD account that minimum is 1 whole unit, so at £1,000-2,000 it exceeded
+  the budget on nearly every setup and the strategies were effectively untradeable at the balance
+  planned for real money:
 
   | balance | Dow (0.25%) | NAS (0.75%) | SPX (1.0%) |
   |---|---|---|---|
   | £10,000 | 31.8 pts | 95.2 pts | 127.0 pts |
   | £2,000 | 6.3 pts | 19.1 pts | 25.4 pts |
-  | £1,500 | 4.8 pts | 14.3 pts | 19.1 pts |
+  | £1,000 | 3.2 pts | 9.5 pts | 12.7 pts |
 
-  Observed live stops are roughly 46-93 points on NAS and 10-57 on SPX. At the £1,500-2,000 balance
-  previously planned for real money, **NAS would essentially never trade, SPX would trade only on
-  its tightest days, and Dow never**. The £10,000 demo results therefore do not transfer to a small
-  live account: the strategies would not merely underperform, they would barely execute. Either the
-  live account is materially larger than planned, or a broker offering smaller/fractional contract
-  sizes is required, or these strategies are not viable at retail size. This needs deciding before
-  any real money is committed.
+  Observed live stops run 46-93 points on NAS and 10-57 on SPX, so at £2,000 on whole units almost
+  everything skipped. Oanda's UK **spread bet sub-accounts** report `minimumTradeSize: 0.01` /
+  `tradeUnitsPrecision: 2`, use the same v20 API and instruments, and quoted an identical spread to
+  the CFD account in a same-second comparison. At 0.01 precision all three size correctly at
+  £1,000-2,000, with actual risk landing within pennies of the intended budget.
+
+- **Dow under-risks in practice at £2,000.** Its ideal size is often below 0.02 units — on 8 August
+  it needed 0.019 and floored to 0.01, staking **53% of its intended risk**. Under-risking is safe,
+  but it means Dow's live returns will run materially below its backtest, on top of it already being
+  the low-confidence survivor. NAS (96%) and SPX (99.7%) size accurately. At £1,000 the floor only
+  affords Dow stops up to ~317 points, and 270-point ranges have been seen live, so wide days will
+  still skip.
+
+- **The backtest hardcodes `GBPUSD_RATE = 1.27`** while the runner uses the live rate (~1.347).
+  This scales position sizes by roughly 6%. It does not affect trade selection or percentage returns
+  materially, but it is a real live-vs-backtest difference and is recorded rather than ignored.
 
 ## Outstanding
 
@@ -206,9 +216,11 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
-  live-vs-backtest. **The count restarts from zero on 4 August 2026**: the previous 16 trades
-  measured a broken session-close exit and then a whole-unit sizing constraint the backtest never
-  had, so they do not measure the strategy. They are archived, not deleted.
+  live-vs-backtest. The count restarted from zero on 5 August 2026 and stands at **7 trades, 2 wins,
+  −£42.51** as of 7 August. Early R-distribution is tracking the backtest (avg loss 0.76R vs
+  0.68-0.70R; the one large win 2.04R vs 1.78-2.73R), which is the useful signal at this sample size.
+  The previous 16 trades measured a broken session-close exit and then a whole-unit sizing
+  constraint the backtest never had; they are archived, not deleted.
   The benchmark is the locked holdout re-run at live-matched sizing: `nas_orb` 36.8% win rate, PF
   1.70, max DD 11.3%, avg win £268 / avg loss £92, worst losing streak 13. `spx_orb` 35.1%, PF 1.40,
   max DD 17.0%, avg win £242 / avg loss £93, worst losing streak 11. Expect about 1 win in 3, and

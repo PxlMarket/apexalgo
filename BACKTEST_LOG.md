@@ -101,6 +101,16 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
 £2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
+### Early live comparison (7 August 2026, n=7)
+Too small to judge the edge, but the shape is already comparable: live average loss **0.76R** against
+a backtest 0.68-0.70R, and the one large win **+2.04R** against a backtest 1.78R (SPX) / 2.73R (NAS).
+Half of live exits have been session closes rather than stops, which is what a 10R target that rarely
+fires implies. Live win rate 2/7; at the 36% benchmark that is a 51% outcome, i.e. uninformative.
+
+Note two known live-vs-backtest differences when comparing: Dow under-risks at £2,000 (0.01-unit
+floor means it can stake ~53% of intended risk), and the backtest hardcodes `GBPUSD_RATE = 1.27`
+against a live rate near 1.347.
+
 ## Notes on specific results worth remembering
 
 - **The original gold ("Casper") strategy** showed a 52% win rate in its naive backtest. Under

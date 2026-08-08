@@ -375,16 +375,19 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 4 August 2026)
+## WHERE THINGS STAND (as of 7 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Live record resets to zero (Phase 10).** The previous 16 trades measured a broken
-  session-close exit (Bug 6) and then a whole-unit sizing constraint the backtest never had. They
-  are archived, not deleted. The 25-30 trade count begins with the £2,000 spread bet sub-accounts.
+- **Live record: 7 trades, 2 wins, −£42.51** since the 5 August restart (Phase 11). Too small to
+  say anything about the edge — a 2-in-7 win rate is a 51% outcome at the 36% benchmark. What it
+  *does* show is that the R distribution tracks the backtest (avg loss 0.76R vs 0.68-0.70R, the win
+  2.04R vs 1.78-2.73R) and that half of exits are session closes, as predicted.
+- The earlier 16 trades measured a broken session-close exit (Bug 6) and then a whole-unit sizing
+  constraint the backtest never had. They are archived, not deleted.
 - Dow is not broken: it trades rarely by design (~1 in 6 days in the backtest) and its
   qualifying rate decays as US30 rises. Left running to gather forward-test data.
 - **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
@@ -717,6 +720,76 @@ session-close exit (Bug 6), then a whole-unit sizing constraint the backtest nev
 with the move to £2,000 spread bet sub-accounts, the honest trade count restarts at zero. The
 previous 16 trades are archived with a note on what each phase was actually measuring, rather than
 deleted.
+
+---
+
+## PHASE 11 — The restarted forward test: first results
+*(5-7 August 2026)*
+
+The forward test restarted on the £2,000 spread bet sub-accounts. Trade count and P&L matter far
+less at this stage than whether live behaviour matches the backtest, so that is what was checked.
+
+### Trades 1-6 (5-6 August), full detail
+
+| date | strat | dir | R (pts) | result | exit type |
+|---|---|---|---|---|---|
+| 08-05 | dow | LONG | 356.0 | −0.72R | session close |
+| 08-06 | dow | SHORT | 219.0 | **+2.04R** | session close |
+| 08-05 | nas | LONG | 138.8 | −1.02R | stop |
+| 08-06 | nas | LONG | 286.0 | **−0.06R** | session close |
+| 08-05 | spx | LONG | 14.9 | −1.01R | stop |
+| 08-06 | spx | LONG | 18.5 | −1.01R | stop |
+
+**The R distribution is tracking the backtest closely at n=6.** Average loss **0.76R** against a
+backtest 0.68-0.70R; the single win **2.04R** against a backtest average of 1.78R (SPX) / 2.73R
+(NAS). This is the first evidence that live execution reproduces the validated strategy, and it is
+independent of whether the run is currently up or down.
+
+**Half the exits are at the session close, exactly as the backtest predicted.** Average wins of
+1.78-2.73R against a 10R target only make sense if the target rarely fires and most trades are
+flattened at the close. Live is behaving the same way.
+
+**The session close is quantifiably earning its keep.** Two cases in two days:
+- Dow 08-06 closed at **+2.04R** having never reached its 5R target. Under the pre-fix code it
+  would have ridden overnight toward its stop.
+- NAS 08-06 closed at **−0.06R**, a rounding error, where a full stop would have cost −1R.
+
+That is Bugs 6 and 7 paying for themselves in measured pounds, not in theory.
+
+### Running total (as of 7 August 2026)
+7 trades, 2 wins, net **−£42.51** (dow +£10.45, nas −£14.01, spx −£38.95). A 2-in-7 win rate has a
+51% probability at the 36% benchmark, i.e. entirely unremarkable, and the sample is far too small to
+say anything about the edge. Max drawdowns are 0.0%, 0.1% and 0.4%.
+
+### Two live-vs-backtest gaps found, neither fixed
+- **Dow under-risks badly at £2,000.** Its ideal size on 8 August was 0.019 units, which floors to
+  0.01, so it staked **53% of its intended risk**. Under-risking is safe, but Dow's live returns will
+  come in materially below its backtest for this reason alone, on top of it already being the
+  low-confidence survivor. At a £2,000 balance the 0.01-unit granularity is simply coarse relative
+  to Dow's £5 budget.
+- **The backtest hardcodes `GBPUSD_RATE = 1.27`** while live uses the real rate (about 1.347 at the
+  time of writing). This scales position sizes by roughly 6% and does not affect trade selection or
+  percentage returns materially, but it is a real difference and is recorded rather than ignored.
+
+### Batch 9 (exit management) — built, then deliberately deferred
+Exit handling is the largest untested lever on the strategy: every one of the 80 tested strategies
+varied the *entry*, and the exit has always been a fixed `target_r` or a ride to the close. Code was
+written and verified (an engine addition allowing a strategy to move its stop mid-trade, plus
+`strat_ny_orb_exit` supporting breakeven, trailing and time-based exits, proven byte-identical to
+`strat_ny_orb` when given no exit parameters).
+
+**It was then shelved without being run**, for three reasons:
+1. Testing eight variants against the same holdout and adopting the best is picking a winner from a
+   grid — the exact practice this project forbids. With eight tries, one would be expected to beat
+   the baseline by chance alone.
+2. Every exit variant would need implementing in `runner.py`. Two exit-related bugs surfaced in the
+   preceding week; adding trailing-stop logic to live trading code now invites a third.
+3. The forward test is at trade 7. Changing the strategy before knowing whether the base edge holds
+   live would destroy the only clean measurement in progress.
+
+If exits are revisited, the cheap and honest version is a `target_r` sweep alone (3 and 5 against
+10), which needs no new code, no engine change and no live changes — `target_r` already exists and
+is already config-editable.
 
 ---
 

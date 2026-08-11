@@ -1,0 +1,188 @@
+{
+ "generated": "2026-08-08T17:10:00.601336+00:00",
+ "cumulative_trials": 1480,
+ "holdout_looks": 0,
+ "balance": 2000.0,
+ "risk_pct": 0.0075,
+ "funnel": [
+  {
+   "gate": "tested",
+   "remaining": 1460
+  },
+  {
+   "gate": "min_trades",
+   "removed": 61,
+   "remaining": 1399
+  },
+  {
+   "gate": "concentration",
+   "removed": 33,
+   "remaining": 1366
+  },
+  {
+   "gate": "sizeability",
+   "removed": 0,
+   "remaining": 1366
+  },
+  {
+   "gate": "profit_factor",
+   "removed": 1244,
+   "remaining": 122
+  },
+  {
+   "gate": "max_drawdown",
+   "removed": 113,
+   "remaining": 9
+  },
+  {
+   "gate": "walk_forward",
+   "removed": 0,
+   "remaining": 9
+  },
+  {
+   "gate": "consistency",
+   "removed": 0,
+   "remaining": 9
+  },
+  {
+   "gate": "sensitivity",
+   "removed": 0,
+   "remaining": 9
+  },
+  {
+   "gate": "bootstrap",
+   "removed": 0,
+   "remaining": 9
+  },
+  {
+   "gate": "deflated_sharpe",
+   "removed": 9,
+   "remaining": 0
+  },
+  {
+   "gate": "fdr",
+   "removed": 0,
+   "remaining": 0
+  }
+ ],
+ "by_family": {
+  "us_index": {
+   "tested": 365,
+   "survived": 0
+  },
+  "eu_index": {
+   "tested": 365,
+   "survived": 0
+  },
+  "apac_index": {
+   "tested": 365,
+   "survived": 0
+  },
+  "metals": {
+   "tested": 365,
+   "survived": 0
+  }
+ },
+ "by_entry": {
+  "session_orb": {
+   "tested": 120,
+   "survived": 0
+  },
+  "donchian": {
+   "tested": 220,
+   "survived": 0
+  },
+  "ema_cross": {
+   "tested": 220,
+   "survived": 0
+  },
+  "rsi_fade": {
+   "tested": 440,
+   "survived": 0
+  },
+  "ibs": {
+   "tested": 220,
+   "survived": 0
+  },
+  "gap": {
+   "tested": 240,
+   "survived": 0
+  }
+ },
+ "scatter": [
+  {
+   "is": 0.101,
+   "oos": 0.153,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 377
+  },
+  {
+   "is": 0.101,
+   "oos": 0.155,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 377
+  },
+  {
+   "is": 0.101,
+   "oos": 0.155,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 377
+  },
+  {
+   "is": 0.099,
+   "oos": 0.153,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 376
+  },
+  {
+   "is": 0.099,
+   "oos": 0.155,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 376
+  },
+  {
+   "is": 0.099,
+   "oos": 0.155,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 376
+  },
+  {
+   "is": 0.083,
+   "oos": 0.172,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 308
+  },
+  {
+   "is": 0.083,
+   "oos": 0.172,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 308
+  },
+  {
+   "is": 0.083,
+   "oos": 0.172,
+   "passed": false,
+   "entry": "rsi_fade",
+   "family": "metals",
+   "n": 308
+  }
+ ],
+ "survivors": [],
+ "sr_bar_note": "The Sharpe bar rises with every trial ever run. A survivor list is a list of candidates, not of edges. Nothing here has touched the holdout."
+}

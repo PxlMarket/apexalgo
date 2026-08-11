@@ -40,3 +40,6 @@ apexalgo/*.pyc
 
 apexalgo/wall_key
 apexalgo/twelvedata_key
+
+apexalgo_research/data/
+apexalgo_research/results/*.parquet

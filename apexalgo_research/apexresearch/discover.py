@@ -1,0 +1,235 @@
+"""The discovery runner.
+
+Writes two things:
+  results.parquet   EVERY config ever evaluated, pass or fail. The denominator.
+  dashboard.json    what the dashboard tiles read. Derived, disposable.
+
+The trial counter is cumulative and persistent. It lives in results.parquet and
+it feeds the deflated-Sharpe bar, so running this more times makes the bar
+higher for everything. That is correct and it is the point.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import funnel as F
+from . import strategies as S
+from .data import DataStore, FAMILIES, UNIVERSE, spec_for, family_of
+from .engine import SizingSpec
+
+
+def load_frames(store: DataStore, families, grans) -> tuple[dict, dict]:
+    frames, specs = {}, {}
+    for fam in families:
+        for inst in FAMILIES[fam]:
+            for gran in grans:
+                p = store.path(inst, gran)
+                if not p.exists():
+                    continue
+                try:
+                    frames[(inst, gran)] = store.load(inst, gran)
+                except Exception as e:
+                    print(f"  skip {inst} {gran}: {e}")
+                    continue
+            if inst not in specs:
+                any_df = next((frames[(inst, g)] for g in grans if (inst, g) in frames), None)
+                if any_df is not None:
+                    specs[inst] = spec_for(inst, any_df)
+    return frames, specs
+
+
+def _row(r: dict) -> dict:
+    c, s, gr = r["cfg"], r["stats"], r["gate_results"]
+    out = {
+        "hash": r["hash"], "entry": c["entry"], "filter": c["filter"], "exit": c["exit"],
+        "family": c["family"], "gran": c["gran"], "params": json.dumps(c["params"]),
+        "died_at": r["died_at"], "passed": bool(r["passed"]),
+        "n_instruments": r["meta"].get("n_instruments", 0),
+        "costs_estimated": r["meta"].get("costs_estimated", False),
+    }
+    out.update({k: s.get(k) for k in ("trades", "win_rate", "pnl", "ret_pct", "pf",
+                                      "max_dd", "max_dd_r", "dd_abs", "avg_win", "avg_loss",
+                                      "max_loss_streak", "expectancy", "sharpe")})
+    ds = gr.get("deflated_sharpe", {})
+    out["dsr"] = ds.get("dsr")
+    out["sr_bar"] = ds.get("expected_max_sharpe")
+    cons = gr.get("consistency", {})
+    out["is_pf"] = cons.get("is_pf")
+    out["oos_pf"] = cons.get("oos_pf")
+    out["is_sharpe"] = cons.get("is_sharpe")
+    out["oos_sharpe"] = cons.get("oos_sharpe")
+    wf = gr.get("walk_forward", {})
+    out["wf_positive"] = wf.get("wf_windows_positive")
+    bt = gr.get("bootstrap", {})
+    out["boot_pf_p05"] = bt.get("pf_p05")
+    cc = gr.get("concentration", {})
+    out["n_winners"] = cc.get("n_winners")
+    out["top5pct_share"] = cc.get("top5pct_share")
+    out["pval"] = r.get("pval")
+    out["ts"] = datetime.now(timezone.utc).isoformat()
+    return out
+
+
+def run(out_dir="results", data_dir="data", balance=2000.0, risk_pct=0.0075,
+        families=("us_index", "eu_index", "apac_index", "metals"),
+        grans=("M15", "H1"), min_units=0.01, units_precision=2,
+        limit=None, workers=1, gates: F.Gates | None = None):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    store = DataStore(data_dir)
+    g = gates or F.Gates()
+
+    print("loading frames (train+validation only, holdout is locked)...")
+    frames, specs = load_frames(store, families, grans)
+    if not frames:
+        raise SystemExit(f"no data in {data_dir}/. Run: python -m apexresearch.sync")
+    bars = sum(len(v) for v in frames.values())
+    print(f"  {len(frames)} instrument/granularity frames, {bars:,} bars total")
+    est = [i for i, (_, e) in specs.items() if e]
+    if est:
+        print(f"  WARNING costs ESTIMATED (not measured) for: {', '.join(est)}")
+        print("           results on these are flagged costs_estimated=True")
+
+    cfgs = S.generate(families=families, granularities=grans)
+    if limit:
+        cfgs = cfgs[:limit]
+
+    # cumulative trial count across ALL runs ever, not just this one
+    hist_path = out / "results.parquet"
+    prior = len(pd.read_parquet(hist_path)) if hist_path.exists() else 0
+    n_trials = prior + len(cfgs)
+    print(f"  configs this run: {len(cfgs)}")
+    print(f"  prior trials on record: {prior}")
+    print(f"  CUMULATIVE trial count for deflation: {n_trials}")
+
+    # FLAT risk, not % of running equity. Compounding over 9 years makes a 2024
+    # trade hundreds of times larger than a 2016 one, which lets the last year
+    # dominate profit factor and makes pooled drawdown meaningless.
+    sizing = SizingSpec(min_units=min_units, units_precision=units_precision,
+                        rounding="nearest", risk_pct=None,
+                        risk_home=balance * risk_pct, unit_cap=100)
+    ctx = {"frames": frames, "specs": specs, "sizing": sizing, "baseline": balance,
+           "n_trials": n_trials, "data_tag": f"{data_dir}@{sorted(frames)[0][1]}"}
+
+    print(f"\nevaluating {len(cfgs)} configs...")
+    t0 = time.time()
+    results = []
+    for i, c in enumerate(cfgs):
+        results.append(F.evaluate(c, ctx, g))
+        if (i + 1) % 25 == 0:
+            el = time.time() - t0
+            eta = el / (i + 1) * (len(cfgs) - i - 1)
+            alive = sum(1 for r in results if r["passed"])
+            print(f"  {i+1}/{len(cfgs)}  {el/60:.1f}m elapsed, "
+                  f"{eta/60:.1f}m left, {alive} still alive", flush=True)
+    results = F.apply_fdr(results, g)
+    el = time.time() - t0
+    print(f"done in {el/60:.1f} minutes\n")
+
+    rows = pd.DataFrame([_row(r) for r in results])
+    if hist_path.exists():
+        rows = pd.concat([pd.read_parquet(hist_path), rows], ignore_index=True)
+        rows = rows.drop_duplicates("hash", keep="last")
+    rows.to_parquet(hist_path, index=False)
+
+    counts = F.funnel_counts(results)
+    print("FUNNEL")
+    print(f"  {'tested':<18} {len(results):>5}")
+    for r in counts[1:]:
+        print(f"  {r['gate']:<18} {r['remaining']:>5}   (-{r['removed']})")
+
+    surv = [r for r in results if r["passed"]]
+    print(f"\nSURVIVORS: {len(surv)}")
+    for r in sorted(surv, key=lambda x: -x["stats"]["pf"]):
+        c, s = r["cfg"], r["stats"]
+        flag = "  [COSTS ESTIMATED]" if r["meta"].get("costs_estimated") else ""
+        print(f"  {c['family']:<10} {c['gran']:<4} {c['entry']}/{c['filter']}/{c['exit']} "
+              f"rr={c['params'].get('rr')}  n={s['trades']} pf={s['pf']} "
+              f"dd={s['max_dd']}% dsr={r['gate_results']['deflated_sharpe']['dsr']}{flag}")
+    if not surv:
+        print("  none. That is a result, not a failure. Do not loosen the gates.")
+
+    export_dashboard(out, results, counts, n_trials, store, balance, risk_pct)
+    print(f"\nwrote {hist_path} and {out/'dashboard.json'}")
+    return results
+
+
+def export_dashboard(out: Path, results, counts, n_trials, store, balance, risk_pct):
+    surv = [r for r in results if r["passed"]]
+    by_fam = {}
+    for r in results:
+        f = r["cfg"]["family"]
+        by_fam.setdefault(f, {"tested": 0, "survived": 0})
+        by_fam[f]["tested"] += 1
+        by_fam[f]["survived"] += int(r["passed"])
+    by_entry = {}
+    for r in results:
+        e = r["cfg"]["entry"]
+        by_entry.setdefault(e, {"tested": 0, "survived": 0})
+        by_entry[e]["tested"] += 1
+        by_entry[e]["survived"] += int(r["passed"])
+
+    scatter = [{"is": r["gate_results"].get("consistency", {}).get("is_sharpe"),
+                "oos": r["gate_results"].get("consistency", {}).get("oos_sharpe"),
+                "passed": r["passed"], "entry": r["cfg"]["entry"],
+                "family": r["cfg"]["family"], "n": r["stats"]["trades"]}
+               for r in results
+               if r["gate_results"].get("consistency", {}).get("is_sharpe") is not None]
+
+    doc = {
+        "generated": datetime.now(timezone.utc).isoformat(),
+        "cumulative_trials": n_trials,
+        "holdout_looks": store.holdout_look_count(),
+        "balance": balance, "risk_pct": risk_pct,
+        "funnel": counts,
+        "by_family": by_fam,
+        "by_entry": by_entry,
+        "scatter": scatter,
+        "survivors": [{
+            "entry": r["cfg"]["entry"], "filter": r["cfg"]["filter"],
+            "exit": r["cfg"]["exit"], "family": r["cfg"]["family"],
+            "gran": r["cfg"]["gran"], "rr": r["cfg"]["params"].get("rr"),
+            "trades": r["stats"]["trades"], "pf": r["stats"]["pf"],
+            "max_dd": r["stats"]["max_dd"], "win_rate": r["stats"]["win_rate"],
+            "sharpe": r["stats"]["sharpe"],
+            "dsr": r["gate_results"]["deflated_sharpe"]["dsr"],
+            "sr_bar": r["gate_results"]["deflated_sharpe"]["expected_max_sharpe"],
+            "boot_pf_p05": r["gate_results"]["bootstrap"]["pf_p05"],
+            "wf_positive": r["gate_results"]["walk_forward"]["wf_windows_positive"],
+            "costs_estimated": r["meta"].get("costs_estimated", False),
+            "hash": r["hash"],
+        } for r in sorted(surv, key=lambda x: -x["stats"]["pf"])],
+        "sr_bar_note": ("The Sharpe bar rises with every trial ever run. "
+                        "A survivor list is a list of candidates, not of edges. "
+                        "Nothing here has touched the holdout."),
+    }
+    (out / "dashboard.json").write_text(json.dumps(doc, indent=1, default=str))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default="data")
+    ap.add_argument("--out", default="results")
+    ap.add_argument("--balance", type=float, default=2000.0)
+    ap.add_argument("--risk", type=float, default=0.0075)
+    ap.add_argument("--min-units", type=float, default=0.01)
+    ap.add_argument("--precision", type=int, default=2)
+    ap.add_argument("--families", default="us_index,eu_index,apac_index,metals")
+    ap.add_argument("--grans", default="M15,H1")
+    ap.add_argument("--limit", type=int, default=None)
+    a = ap.parse_args()
+    run(out_dir=a.out, data_dir=a.data, balance=a.balance, risk_pct=a.risk,
+        families=tuple(a.families.split(",")), grans=tuple(a.grans.split(",")),
+        min_units=a.min_units, units_precision=a.precision, limit=a.limit)
+
+
+if __name__ == "__main__":
+    main()

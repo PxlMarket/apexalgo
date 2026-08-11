@@ -101,15 +101,28 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
 £2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
-### Early live comparison (7 August 2026, n=7)
-Too small to judge the edge, but the shape is already comparable: live average loss **0.76R** against
-a backtest 0.68-0.70R, and the one large win **+2.04R** against a backtest 1.78R (SPX) / 2.73R (NAS).
-Half of live exits have been session closes rather than stops, which is what a 10R target that rarely
-fires implies. Live win rate 2/7; at the 36% benchmark that is a 51% outcome, i.e. uninformative.
+### Early live comparison (11 August 2026, n=12)
 
-Note two known live-vs-backtest differences when comparing: Dow under-risks at £2,000 (0.01-unit
-floor means it can stake ~53% of intended risk), and the backtest hardcodes `GBPUSD_RATE = 1.27`
-against a live rate near 1.347.
+| metric | live (n=12) | backtest |
+|---|---|---|
+| win rate | 33.3% (4/12) | 35-37% |
+| avg win | +1.60R | 1.78R (SPX) / 2.73R (NAS) |
+| avg loss | −0.86R | 0.68-0.70R |
+| profit factor | 1.08 | 1.40 (SPX) / 1.70 (NAS) |
+| session-close exits | 6 of 12 | ~half |
+
+Net +£6.42 across the three £2,000 accounts. Far too small to judge the edge, but win rate and
+exit-type split are tracking. Average win is light and average loss heavy, which drags profit factor
+to 1.08; both sit inside what a 12-trade sample can produce.
+
+**Caveat on this comparison:** four of these twelve trades were only recovered by fixing Bug 8 on
+11 August, and two of those were the largest winners in the sample. Before that fix the visible
+record read 7 trades and −£42.51 — a 15%-win-rate picture that would have wrongly suggested the edge
+was dead. Any live-vs-backtest comparison is only as good as the trade capture behind it.
+
+Two further known live-vs-backtest differences: Dow under-risks at £2,000 (the 0.01-unit floor means
+it can stake ~53% of intended risk), and the backtest hardcodes `GBPUSD_RATE = 1.27` against a live
+rate near 1.347.
 
 ## Notes on specific results worth remembering
 

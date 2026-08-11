@@ -325,7 +325,32 @@ class Runner:
         t = self.open_trade
         info = self.broker.get_closed_trade_by_id(t["trade_id"])
         if not info:
+            # The position is gone at the broker but the close cannot be
+            # resolved. Retrying forever leaves a phantom open_trade that
+            # blocks the next day's entry and floods the log (seen 11 Aug 2026,
+            # ~200 identical errors). Escalate, then give up and clear it so
+            # trading continues, recording the trade as unresolved.
+            self._close_lookup_fails = getattr(self, "_close_lookup_fails", 0) + 1
+            if self._close_lookup_fails == 5:
+                self.log.error(f"Cannot resolve close for trade {t['trade_id']} "
+                               "after 5 attempts; still trying.")
+                self.notifier.embed("TRADE CLOSE UNRESOLVED",
+                                    f"Position for trade {t['trade_id']} is gone at the "
+                                    "broker but its close cannot be read. Check the "
+                                    "account; P&L may be missing from the log.", 0xE67E22)
+            if self._close_lookup_fails >= 30:
+                self.log.error(f"Giving up on trade {t['trade_id']} after 30 attempts. "
+                               "Clearing it so trading is not blocked. THIS TRADE IS "
+                               "NOT IN THE TRADE LOG - reconcile it by hand.")
+                self.notifier.embed("TRADE DROPPED",
+                                    f"Trade {t['trade_id']} could not be resolved and has "
+                                    "been cleared. It is MISSING from the trade log and "
+                                    "must be added manually.", 0xE74C3C)
+                self.open_trade = None
+                self._close_lookup_fails = 0
+                self._save_state()
             return
+        self._close_lookup_fails = 0
         exit_price = info["exit_price"]
         pnl = info["pnl"]
         result = "WIN" if pnl >= 0 else "LOSS"

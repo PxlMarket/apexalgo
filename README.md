@@ -88,15 +88,37 @@ trade in the live record that did not exit on its stop.
 The live forward test **restarted from zero on 5 August 2026**, on three £2,000 Oanda spread bet
 sub-accounts (0.01-unit sizing, which the CFD accounts do not allow).
 
-**Live so far (7 August 2026): 7 trades, 2 wins, −£42.51.** Far too small a sample to say anything
-about the edge — a 2-in-7 win rate has a 51% probability at the 36% benchmark. The useful early
-signal is not the P&L but the shape of the results: the average loss is **0.76R against a backtest
-0.68-0.70R**, the one large win **+2.04R against a backtest 1.78-2.73R**, and half the exits are at
-the session close rather than the stop, exactly as the backtest predicts for a 10R target that
-rarely fires. That is the first evidence that live execution reproduces the validated strategy. Everything before that measured
-something other than the strategy: first a broken session-close exit (see below), then a whole-unit
-sizing constraint the backtest never had. The previous 16 trades are archived with a note on what
-each phase was actually measuring, rather than deleted.
+**Live so far (11 August 2026): 12 trades, 4 wins (33.3%), net +£6.42.** Far too small a sample to
+judge the edge, but the shape is tracking the backtest:
+
+| metric | live (n=12) | backtest |
+|---|---|---|
+| win rate | 33.3% | 35-37% |
+| avg win | +1.60R | 1.78R (SPX) / 2.73R (NAS) |
+| avg loss | −0.86R | 0.68-0.70R |
+| profit factor | 1.08 | 1.40 (SPX) / 1.70 (NAS) |
+| session-close exits | 6 of 12 | ~half |
+
+Half the exits being at the session close rather than the stop is exactly what the backtest predicts
+for a 10R target that rarely fires.
+
+Worth stating plainly: **four of those twelve trades were only recovered by fixing a bug found on
+11 August**, and two of them were the largest winners in the sample. Oanda's `/trades` endpoint was
+returning `NO_SUCH_TRADE` for trades its own transaction records referenced with a realized P&L, so
+completed trades were never logged and the runner retried the lookup indefinitely. Because
+stopped-out trades resolved normally while stuck ones skewed toward session-close winners, the bug
+was **systematically eating wins and keeping losses**. Before the fix the visible record read 7
+trades and −£42.51; after reconciling from the transaction stream it read 12 trades and +£6.42. Left
+unfound until the 25-30 trade review it would have shown roughly a 15% win rate against a 35-37%
+benchmark, and the honest conclusion would have been that the edge was dead — wrongly.
+
+That is the third exit-path bug in a week, all three found the same way: comparing the broker's own
+record against what the bot believed. See `APEXALGO_PROJECT_LOG.md`, Bugs 6, 7 and 8.
+
+Everything before the 5 August restart measured something other than the strategy: first a broken
+session-close exit, then a whole-unit sizing constraint the backtest never had. Those 16 trades are
+archived with a note on what each phase was actually measuring, rather than deleted.
+
 
 The benchmark to judge the restart against is measured, taken from the locked holdout re-run at the
 sizing the live system actually uses (risk as a % of running equity, 0.01-unit minimum):

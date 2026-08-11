@@ -126,8 +126,16 @@ accounts used for the July forward test), `-005` (spare).
   fractional sizing went live (Bug 7).
 - **Regenerate the API token after creating sub-accounts.** A token issued before an account exists
   returns `"The provided request was forbidden."` for it, which looks like an API-level block.
-- **Check the broker's own record against what the bot believes.** Querying `/openPositions`
-  directly and comparing it to the runner's log is what exposed both Bug 6 and Bug 7.
+- **Check the broker's own record against what the bot believes.** Querying `/openPositions` and
+  `/transactions` directly and comparing them to the runner's log is what exposed Bugs 6, 7 and 8 —
+  three separate faults in one week. This should be routine, not occasional.
+- **Do not trust a single API endpoint's view of the truth.** Oanda's `/trades` endpoint has been
+  observed returning `NO_SUCH_TRADE` for a trade its own `/transactions` records reference twice
+  with a realized P&L. Close detection now falls back to the transaction stream, which is treated as
+  authoritative.
+- **Never let a failed lookup retry forever.** The Bug 8 failure logged ~200 identical errors in an
+  hour and left a phantom open position that would have blocked the next day's entry. Failed
+  resolutions now escalate at 5 attempts and give up at 30 with a loud alert.
 
 ## Running it
 
@@ -216,9 +224,10 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
-  live-vs-backtest. The count restarted from zero on 5 August 2026 and stands at **7 trades, 2 wins,
-  −£42.51** as of 7 August. Early R-distribution is tracking the backtest (avg loss 0.76R vs
-  0.68-0.70R; the one large win 2.04R vs 1.78-2.73R), which is the useful signal at this sample size.
+  live-vs-backtest. The count restarted from zero on 5 August 2026 and stands at **12 trades, 4 wins
+  (33.3%), net +£6.42** as of 11 August. The shape is tracking the backtest: avg win +1.60R (vs
+  1.78-2.73R), avg loss −0.86R (vs 0.68-0.70R), profit factor 1.08 (vs 1.40-1.70), and 6 of 12 exits
+  at the session close as predicted. Note four of these twelve were only recovered by the Bug 8 fix.
   The previous 16 trades measured a broken session-close exit and then a whole-unit sizing
   constraint the backtest never had; they are archived, not deleted.
   The benchmark is the locked holdout re-run at live-matched sizing: `nas_orb` 36.8% win rate, PF

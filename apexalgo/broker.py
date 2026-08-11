@@ -211,6 +211,37 @@ class OandaBroker:
             self.log.error(f"Market order error: {e}")
             return None
 
+    def find_trade_close_in_transactions(self, trade_id, since_id=None):
+        """Find a trade's close in the TRANSACTION stream.
+
+        Oanda's /trades endpoint has been observed not returning a trade that
+        its own transaction records reference: on 11 Aug 2026 a US30 spread-bet
+        trade closed with `tradesClosed[].tradeID = "38"` and realizedPL
+        -3.9485, while /trades?state=ALL listed only 8/16/24/32 and
+        /trades/38 returned NO_SUCH_TRADE. The transaction stream is therefore
+        treated as the authoritative record.
+        """
+        try:
+            import oandapyV20.endpoints.transactions as trans
+            start = int(since_id or trade_id)
+            r = trans.TransactionsSinceID(self.account_id, params={"id": start})
+            self._api.request(r)
+            for t in r.response.get("transactions", []):
+                if t.get("type") != "ORDER_FILL":
+                    continue
+                for c in (t.get("tradesClosed") or []):
+                    if str(c.get("tradeID")) == str(trade_id):
+                        return {"exit_price": float(c.get("price") or t.get("price") or 0),
+                                "pnl": float(c.get("realizedPL") or 0)}
+                tr = t.get("tradeReduced") or {}
+                if str(tr.get("tradeID")) == str(trade_id):
+                    return {"exit_price": float(tr.get("price") or t.get("price") or 0),
+                            "pnl": float(tr.get("realizedPL") or 0)}
+            return None
+        except Exception as e:
+            self.log.error(f"Transaction scan error: {e}")
+            return None
+
     def get_closed_trade_by_id(self, trade_id: str) -> Optional[dict]:
         try:
             import oandapyV20.endpoints.trades as trades_ep
@@ -222,6 +253,14 @@ class OandaBroker:
                         "pnl": float(t.get("realizedPL", 0))}
             return None
         except Exception as e:
+            msg = str(e)
+            if "NO_SUCH_TRADE" in msg or "does not exist" in msg:
+                # /trades can disagree with the transaction record (see
+                # find_trade_close_in_transactions). Fall back rather than
+                # retrying a lookup that will never succeed.
+                self.log.warning(f"Trade {trade_id} not on /trades; "
+                                 "reconciling from the transaction stream.")
+                return self.find_trade_close_in_transactions(trade_id)
             self.log.error(f"Closed trade lookup error: {e}")
             return None
 

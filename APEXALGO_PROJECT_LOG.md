@@ -375,17 +375,19 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 7 August 2026)
+## WHERE THINGS STAND (as of 11 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Live record: 7 trades, 2 wins, −£42.51** since the 5 August restart (Phase 11). Too small to
-  say anything about the edge — a 2-in-7 win rate is a 51% outcome at the 36% benchmark. What it
-  *does* show is that the R distribution tracks the backtest (avg loss 0.76R vs 0.68-0.70R, the win
-  2.04R vs 1.78-2.73R) and that half of exits are session closes, as predicted.
+- **Live record: 12 trades, 4 wins (33.3%), net +£6.42** since the 5 August restart (Phase 11).
+  Far too small to judge the edge, but the shape is tracking the backtest: win rate 33.3% vs a
+  35-37% benchmark, avg win +1.60R, avg loss −0.86R, profit factor 1.08, and half of exits at the
+  session close as predicted.
+- **Four of those twelve trades were only recovered by the Bug 8 fix**, two of them the largest
+  winners in the sample. Before the fix the visible record read 7 trades and −£42.51.
 - The earlier 16 trades measured a broken session-close exit (Bug 6) and then a whole-unit sizing
   constraint the backtest never had. They are archived, not deleted.
 - Dow is not broken: it trades rarely by design (~1 in 6 days in the backtest) and its
@@ -729,37 +731,47 @@ deleted.
 The forward test restarted on the £2,000 spread bet sub-accounts. Trade count and P&L matter far
 less at this stage than whether live behaviour matches the backtest, so that is what was checked.
 
-### Trades 1-6 (5-6 August), full detail
+### Trades 1-12 (5-11 August), full detail
 
-| date | strat | dir | R (pts) | result | exit type |
-|---|---|---|---|---|---|
-| 08-05 | dow | LONG | 356.0 | −0.72R | session close |
-| 08-06 | dow | SHORT | 219.0 | **+2.04R** | session close |
-| 08-05 | nas | LONG | 138.8 | −1.02R | stop |
-| 08-06 | nas | LONG | 286.0 | **−0.06R** | session close |
-| 08-05 | spx | LONG | 14.9 | −1.01R | stop |
-| 08-06 | spx | LONG | 18.5 | −1.01R | stop |
+| date | strat | dir | R (pts) | result | £ | exit type |
+|---|---|---|---|---|---|---|
+| 08-05 | dow | LONG | 356.0 | −0.72R | −1.82 | session close |
+| 08-06 | dow | SHORT | 219.0 | **+2.04R** | +10.01 | session close |
+| 08-07 | dow | LONG | 164.0 | +0.50R | +2.26 | session close |
+| 08-10 | dow | SHORT | 78.4 | −1.01R | −4.42 | stop |
+| 08-11 | dow | LONG | 169.6 | −1.01R | −3.95 | stop |
+| 08-05 | nas | LONG | 138.8 | −1.02R | −12.81 | stop |
+| 08-06 | nas | LONG | 286.0 | −0.06R | −1.20 | session close |
+| 08-10 | nas | SHORT | 34.3 | −1.01R | −13.14 | stop |
+| 08-11 | nas | SHORT | 108.2 | +0.82R | +10.61 | session close |
+| 08-05 | spx | LONG | 14.9 | −1.01R | −15.88 | stop |
+| 08-06 | spx | LONG | 18.5 | −1.01R | −23.07 | stop |
+| 08-11 | spx | SHORT | 10.0 | **+3.05R** | +59.83 | session close |
 
-**The R distribution is tracking the backtest closely at n=6.** Average loss **0.76R** against a
-backtest 0.68-0.70R; the single win **2.04R** against a backtest average of 1.78R (SPX) / 2.73R
-(NAS). This is the first evidence that live execution reproduces the validated strategy, and it is
-independent of whether the run is currently up or down.
+**12 trades, 4 wins (33.3%), net +£6.42.** Per strategy: dow 5 trades / 2 wins / +£2.08,
+nas 4 / 1 / −£16.54, spx 3 / 1 / +£20.88.
+
+| metric | live (n=12) | backtest |
+|---|---|---|
+| win rate | 33.3% | 35-37% |
+| avg win | +1.60R | 1.78R (SPX) / 2.73R (NAS) |
+| avg loss | −0.86R | 0.68-0.70R |
+| profit factor | 1.08 | 1.40 (SPX) / 1.70 (NAS) |
+| session-close exits | 6/12 | ~half, implied by avg win vs 10R target |
+
+The win rate and the exit-type split are tracking the backtest. Average win is somewhat light and
+average loss somewhat heavy, which drags profit factor to 1.08, but all of these sit well inside
+what a 12-trade sample can produce. **This is not yet a result**, in either direction.
 
 **Half the exits are at the session close, exactly as the backtest predicted.** Average wins of
 1.78-2.73R against a 10R target only make sense if the target rarely fires and most trades are
-flattened at the close. Live is behaving the same way.
+flattened at the close. Live behaves the same way. Two cases where that exit demonstrably earned
+its keep: Dow 08-06 closed at **+2.04R** having never reached its 5R target, and NAS 08-06 closed at
+**−0.06R** where a full stop would have cost −1R.
 
-**The session close is quantifiably earning its keep.** Two cases in two days:
-- Dow 08-06 closed at **+2.04R** having never reached its 5R target. Under the pre-fix code it
-  would have ridden overnight toward its stop.
-- NAS 08-06 closed at **−0.06R**, a rounding error, where a full stop would have cost −1R.
-
-That is Bugs 6 and 7 paying for themselves in measured pounds, not in theory.
-
-### Running total (as of 7 August 2026)
-7 trades, 2 wins, net **−£42.51** (dow +£10.45, nas −£14.01, spx −£38.95). A 2-in-7 win rate has a
-51% probability at the 36% benchmark, i.e. entirely unremarkable, and the sample is far too small to
-say anything about the edge. Max drawdowns are 0.0%, 0.1% and 0.4%.
+**Four of these twelve trades resolved only because of the Bug 8 fix** (see below), and two of those
+were the largest winners in the sample. Before that fix the visible record read 7 trades and
+−£42.51.
 
 ### Two live-vs-backtest gaps found, neither fixed
 - **Dow under-risks badly at £2,000.** Its ideal size on 8 August was 0.019 units, which floors to
@@ -790,6 +802,59 @@ written and verified (an engine addition allowing a strategy to move its stop mi
 If exits are revisited, the cheap and honest version is a `target_r` sweep alone (3 and 5 against
 10), which needs no new code, no engine change and no live changes — `target_r` already exists and
 is already config-editable.
+
+### Bug 8 — completed trades silently lost, biased toward winners (11 August 2026)
+The most dangerous bug in the project so far, because it corrupted the *measurement* rather than
+breaking anything visibly.
+
+**Symptom.** An Oanda push notification reported a stop-loss triggered on the Dow account, but the
+dashboard showed no closed trade and the position still open. The runner had been logging
+`NO_SUCH_TRADE` every 20 seconds for over an hour (~200 identical errors).
+
+**What the broker actually said.** Oanda's two endpoints disagreed with each other:
+- `/v3/accounts/.../transactions/38` → `ORDER_FILL` with `tradeOpened.tradeID = "38"`
+- `/v3/accounts/.../transactions/41` → `ORDER_FILL` with `tradesClosed[0].tradeID = "38"`,
+  `realizedPL = "-3.9485"`, price 54006.7
+- `/v3/accounts/.../trades/38` → **404 `NO_SUCH_TRADE`**
+- `/v3/accounts/.../trades?state=ALL` → listed only 8, 16, 24, 32 — no 38
+
+So the transaction stream referenced trade 38 twice with a P&L, while the trades endpoint denied it
+existed. **The cause of that disagreement is unknown** and may be a spread-bet-account quirk; it is
+not something this project can diagnose from the outside. What is certain is that `TradeDetails`
+cannot be relied on, and that the transaction stream is the authoritative record.
+
+**Consequences.** `_check_open_trade` called `get_closed_trade_by_id`, got nothing, and returned
+without clearing `open_trade`. That meant: the trade was never written to the trade log, the phantom
+open position would have blocked the next day's entry, and the poll loop retried forever.
+
+**Why it was worse than it first appeared.** On restarting with the fix, NAS and SPX immediately
+resolved stuck trades too — trade 28 (+£10.61) and trade 31 (+£59.83). So it affected all three
+accounts, not just Dow. Critically, **both recovered trades were winners**. Stopped-out trades tend
+to resolve normally; the ones that stuck were session-close exits, which skew toward winners. The
+bug was therefore **systematically eating wins and keeping losses** — a bias, not just a loss of
+data. Left running to the 25-30 trade review it would have produced something like a 15% win rate
+against a 35-37% benchmark, and the honest conclusion from that would have been that the edge was
+dead. It would have been wrong.
+
+**Fix (deployed and confirmed 11 August 2026):**
+- `broker.py`: new `find_trade_close_in_transactions()` scans the transaction stream for
+  `tradesClosed[].tradeID` (and `tradeReduced`), returning exit price and realized P&L.
+  `get_closed_trade_by_id` still tries `TradeDetails` first and falls back to this on
+  `NO_SUCH_TRADE`.
+- `runner.py`: a failed close lookup no longer retries indefinitely. It alerts at 5 attempts and
+  gives up at 30, clearing the trade with a loud "MISSING from the trade log, reconcile by hand"
+  alert, so an unresolvable close can never block trading or flood the log.
+- Verified against the exact transaction payload from the live account: resolves to exit 54006.7,
+  P&L −3.9485. Confirmed live on restart, which recovered the two stuck winners above.
+
+**Lesson (same as Bugs 6 and 7):** the bot's belief was checked against the broker's own record, and
+they disagreed. That check has now found three separate bugs in one week. It should be routine, not
+occasional. A secondary lesson: when an external API is the source of truth, do not depend on a
+single endpoint's view of it.
+
+**Missing trade recovered by hand.** The 11 August Dow trade predated the fix and was added to
+`tradelog_dow-orb.csv` manually from the transaction record
+(entry 54178.20, exit 54006.70, 0.03u, −£3.95).
 
 ---
 

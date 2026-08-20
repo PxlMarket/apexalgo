@@ -69,7 +69,32 @@ class Runner:
         # is what the backtest sizes at.
         self.units_precision = int(c.get("units_precision", 0))
         self.min_units = float(c.get("min_units", 1.0))
-        self.min_or_fraction = c.get("min_or_fraction", 0.0010)
+        # Minimum stop distance as a fraction of price. DEFAULT 0 = DISABLED.
+        #
+        # This was 0.0010 (0.1%), carried over from the Bug 1 fix of 19 June
+        # 2026, where a tight range ballooned position size on the old bot. The
+        # backtest never had this filter, so live was trading a filtered subset
+        # of the validated strategy. Measured on train+validation (20 Aug 2026):
+        #
+        #            no filter   0.1% filter
+        #   nas PF     1.83        1.43     avg win £375 -> £180, P&L -70%
+        #   spx PF     1.51        1.13     avg win £456 -> £201, P&L -87%
+        #
+        # SPX at 1.13 would fail the 1.25 survivor bar: the filter turned a
+        # validated strategy into one that would not have passed. It removes
+        # tight-range setups, and because R is defined by the stop distance,
+        # those are exactly the trades that produce the large R multiples.
+        # Live evidence agreed: 0 of the first 26 trades hit target and the
+        # average win was 1.10R against a backtest 1.78-2.73R.
+        #
+        # The original risk no longer needs this gate. A degenerate fill is
+        # bounded by the margin cap below (~2.6 units on SPX at £2,000, risking
+        # under £1 on a 0.5-point stop). Bug 1 was margin OVERFLOW on a bot with
+        # a forced 1-unit minimum and no margin cap; both are gone.
+        #
+        # Kept configurable so it can be re-enabled without a code change, but
+        # note 0.02% still cost 18-35% of P&L in testing for a 3% PF gain.
+        self.min_or_fraction = c.get("min_or_fraction", 0.0)
         self.margin_safety_fraction = c.get("margin_safety_fraction", 0.5)
         self.max_daily_loss_pct = c.get("max_daily_loss_pct", 0.04)
         self.max_drawdown_pct = c.get("max_drawdown_pct", 0.30)
@@ -246,8 +271,10 @@ class Runner:
             self.log.info("Skip: bad stop geometry")
             return
 
-        # GATE 1: min stop distance as fraction of price (tiny stop -> size blows up)
-        if (rpu / entry) < self.min_or_fraction:
+        # GATE 1: min stop distance as fraction of price. Disabled by default
+        # (see min_or_fraction in __init__); the margin cap below bounds the
+        # degenerate-fill case this used to guard against.
+        if self.min_or_fraction > 0 and (rpu / entry) < self.min_or_fraction:
             self.log.info(f"Skip: stop too tight ({rpu/entry*100:.3f}% < "
                           f"{self.min_or_fraction*100:.3f}%)")
             self.notifier.embed("NO TRADE - STOP TOO TIGHT",

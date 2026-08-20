@@ -88,49 +88,39 @@ trade in the live record that did not exit on its stop.
 The live forward test **restarted from zero on 5 August 2026**, on three £2,000 Oanda spread bet
 sub-accounts (0.01-unit sizing, which the CFD accounts do not allow).
 
-**Live so far (11 August 2026): 12 trades, 4 wins (33.3%), net +£6.42.** Far too small a sample to
-judge the edge, but the shape is tracking the backtest:
+**The 25-30 trade review (20 August 2026) came back inconclusive, and found a fourth bug.**
 
-| metric | live (n=12) | backtest |
+The headline was 26 trades, 8 wins (30.8%), net −£9.51. Win rate tracked the 35-37% benchmark and
+the average loss tracked too (−0.74R vs −0.68 to −0.70R). But the average win was **1.10R against a
+backtest 1.78-2.73R**, and **not one of the 26 trades reached its target**. Win rate right, losses
+right, wins half the size they should be — a specific enough signature to chase.
+
+The cause was a filter that existed in the live runner and not in the backtest: any setup whose stop
+was under 0.1% of price was skipped. Since R is defined by the stop distance, tight-range days are
+structurally the ones most likely to run to target, so the filter was removing exactly the trades
+the big wins come from. Re-running train+validation with the filter applied reproduced the live
+shape:
+
+| | no filter | 0.1% filter |
 |---|---|---|
-| win rate | 33.3% | 35-37% |
-| avg win | +1.60R | 1.78R (SPX) / 2.73R (NAS) |
-| avg loss | −0.86R | 0.68-0.70R |
-| profit factor | 1.08 | 1.40 (SPX) / 1.70 (NAS) |
-| session-close exits | 6 of 12 | ~half |
+| `nas_orb` profit factor | 1.83 | **1.43** |
+| `nas_orb` average win | £374.71 | £180.39 |
+| `spx_orb` profit factor | 1.51 | **1.13** |
+| `spx_orb` average win | £456.39 | £201.02 |
 
-Half the exits being at the session close rather than the stop is exactly what the backtest predicts
-for a 10R target that rarely fires.
+SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the filter *improved* win
+rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
+nothing without profit factor.
 
-Worth stating plainly: **four of those twelve trades were only recovered by fixing a bug found on
-11 August**, and two of them were the largest winners in the sample. Oanda's `/trades` endpoint was
-returning `NO_SUCH_TRADE` for trades its own transaction records referenced with a realized P&L, so
-completed trades were never logged and the runner retried the lookup indefinitely. Because
-stopped-out trades resolved normally while stuck ones skewed toward session-close winners, the bug
-was **systematically eating wins and keeping losses**. Before the fix the visible record read 7
-trades and −£42.51; after reconciling from the transaction stream it read 12 trades and +£6.42. Left
-unfound until the 25-30 trade review it would have shown roughly a 15% win rate against a 35-37%
-benchmark, and the honest conclusion would have been that the edge was dead — wrongly.
+**So all 26 trades measured a filtered version of the strategy, and the count restarts again.** That
+is the third restart, each one for a cause established from evidence rather than a guess. It is also
+the fourth live-vs-backtest mismatch found (see `APEXALGO_PROJECT_LOG.md`, Bugs 6, 7, 8 and 9), all
+four discovered the same way: comparing what the broker and the backtest actually do against what
+the bot believed.
 
-That is the third exit-path bug in a week, all three found the same way: comparing the broker's own
-record against what the bot believed. See `APEXALGO_PROJECT_LOG.md`, Bugs 6, 7 and 8.
-
-Everything before the 5 August restart measured something other than the strategy: first a broken
-session-close exit, then a whole-unit sizing constraint the backtest never had. Those 16 trades are
-archived with a note on what each phase was actually measuring, rather than deleted.
-
-
-The benchmark to judge the restart against is measured, taken from the locked holdout re-run at the
-sizing the live system actually uses (risk as a % of running equity, 0.01-unit minimum):
-
-| strategy | trades | win rate | PF | max DD | avg win | avg loss | worst losing streak | return |
-|---|---|---|---|---|---|---|---|---|
-| `nas_orb` | 155 | 36.8% | 1.70 | 11.3% | £268 | £92 | 13 | +63.1% |
-| `spx_orb` | 154 | 35.1% | 1.40 | 17.0% | £242 | £93 | 11 | +37.3% |
-
-So: expect roughly one win in three, most wins are partial session-close exits rather than the 10R
-target, and **a losing run of up to 11-13 trades is normal behaviour** — the backtest itself
-produced runs that long.
+None of the per-strategy results are selectable on yet. SPX shows the best figures, but a single
+trade is 69% of its gross profit — the concentration gate in this project's own research code
+(`max_top1_share` 0.25, `min_winners` 30) rejects that outright.
 
 ### Account size, and why the sizing was wrong
 

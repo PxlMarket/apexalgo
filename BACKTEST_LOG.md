@@ -101,28 +101,33 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
 £2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
-### Early live comparison (11 August 2026, n=12)
+### Live comparison at the 26-trade review (20 August 2026)
 
-| metric | live (n=12) | backtest |
+| metric | live (n=26) | backtest |
 |---|---|---|
-| win rate | 33.3% (4/12) | 35-37% |
-| avg win | +1.60R | 1.78R (SPX) / 2.73R (NAS) |
-| avg loss | −0.86R | 0.68-0.70R |
-| profit factor | 1.08 | 1.40 (SPX) / 1.70 (NAS) |
-| session-close exits | 6 of 12 | ~half |
+| win rate | 30.8% (8/26) | 35-37% |
+| avg win | **+1.10R** | 1.78R (SPX) / 2.73R (NAS) |
+| avg loss | −0.74R | 0.68-0.70R |
+| win/loss ratio | **1.48x** | 2.6-3.9x |
+| targets hit | **0 of 26** | — |
+| pooled profit factor | 0.93 | 1.40-1.70 |
 
-Net +£6.42 across the three £2,000 accounts. Far too small to judge the edge, but win rate and
-exit-type split are tracking. Average win is light and average loss heavy, which drags profit factor
-to 1.08; both sit inside what a 12-trade sample can produce.
+Win rate and average loss tracked; the average win did not, and no trade reached target. That
+signature led to **Bug 9**: the live runner skipped any setup with a stop under 0.1% of price, a
+filter the backtest never had. Re-running train+validation with the filter applied reproduced the
+live shape:
 
-**Caveat on this comparison:** four of these twelve trades were only recovered by fixing Bug 8 on
-11 August, and two of those were the largest winners in the sample. Before that fix the visible
-record read 7 trades and −£42.51 — a 15%-win-rate picture that would have wrongly suggested the edge
-was dead. Any live-vs-backtest comparison is only as good as the trade capture behind it.
+| | no filter | 0.1% filter |
+|---|---|---|
+| `nas_orb` PF / avg win | 1.83 / £374.71 | 1.43 / £180.39 |
+| `spx_orb` PF / avg win | 1.51 / £456.39 | **1.13** / £201.02 |
 
-Two further known live-vs-backtest differences: Dow under-risks at £2,000 (the 0.01-unit floor means
-it can stake ~53% of intended risk), and the backtest hardcodes `GBPUSD_RATE = 1.27` against a live
-rate near 1.347.
+SPX at 1.13 fails the 1.25 survivor bar — the filter turned a survivor into a non-survivor. Note it
+*raised* win rate (27.9%→34.4%) and cut NAS's drawdown while destroying profitability, which is the
+clearest example in this project of why win rate is meaningless without profit factor.
+
+The filter was disabled on 20 August and **the live count restarts from 21 August**. The 26 trades
+are retained as a record of what the filtered variant produced, not as a test of the strategy.
 
 ## Notes on specific results worth remembering
 

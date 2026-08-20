@@ -96,6 +96,9 @@ Each strategy is one JSON file in `configs/`. Fields:
   `minimumTradeSize: 0.01`, so those configs set 2 and 0.01, matching what the backtest sizes at.
 - `ny_close_hour`, `ny_close_minute` — session-close liquidation, default 15:45 NY to match the
   backtest's `strat_ny_orb`. The check is at-or-after, not a fixed window.
+- `min_or_fraction` — minimum stop distance as a fraction of price. **Default 0 (disabled).** Was
+  0.0010 (0.1%) until 20 August 2026; see Bug 9. Kept configurable so it can be re-enabled without a
+  code change, but note that even 0.02% cost 18-35% of backtested P&L in testing.
 - `params` (strategy-specific, e.g. `target_r` for the ORB)
 
 A sanitised template is committed as `configs.example.json`. The real config files hold the live
@@ -129,6 +132,10 @@ accounts used for the July forward test), `-005` (spare).
 - **Check the broker's own record against what the bot believes.** Querying `/openPositions` and
   `/transactions` directly and comparing them to the runner's log is what exposed Bugs 6, 7 and 8 —
   three separate faults in one week. This should be routine, not occasional.
+- **Any rule that exists on one side and not the other is a bug waiting to happen.** The live
+  runner carried a minimum-stop filter (`min_or_fraction`) that the backtest never had; it halved
+  the average win and would have failed SPX against the survivor bar (Bug 9). When live results
+  diverge from backtest in *shape* rather than magnitude, look for a rule present on one side only.
 - **Do not trust a single API endpoint's view of the truth.** Oanda's `/trades` endpoint has been
   observed returning `NO_SUCH_TRADE` for a trade its own `/transactions` records reference twice
   with a realized P&L. Close detection now falls back to the transaction stream, which is treated as
@@ -224,10 +231,10 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
-  live-vs-backtest. The count restarted from zero on 5 August 2026 and stands at **12 trades, 4 wins
-  (33.3%), net +£6.42** as of 11 August. The shape is tracking the backtest: avg win +1.60R (vs
-  1.78-2.73R), avg loss −0.86R (vs 0.68-0.70R), profit factor 1.08 (vs 1.40-1.70), and 6 of 12 exits
-  at the session close as predicted. Note four of these twelve were only recovered by the Bug 8 fix.
+  live-vs-backtest. **The count restarts from 21 August 2026.** The 26 trades to 20 August were run
+  with a live-only minimum-stop filter the backtest never had (Bug 9), so they measured a filtered
+  version of the strategy: win rate and average loss tracked, but average win was 1.10R against
+  1.78-2.73R and none of the 26 reached target.
   The previous 16 trades measured a broken session-close exit and then a whole-unit sizing
   constraint the backtest never had; they are archived, not deleted.
   The benchmark is the locked holdout re-run at live-matched sizing: `nas_orb` 36.8% win rate, PF

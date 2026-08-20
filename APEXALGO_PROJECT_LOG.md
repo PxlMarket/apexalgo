@@ -375,19 +375,23 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 11 August 2026)
+## WHERE THINGS STAND (as of 20 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Live record: 12 trades, 4 wins (33.3%), net +£6.42** since the 5 August restart (Phase 11).
-  Far too small to judge the edge, but the shape is tracking the backtest: win rate 33.3% vs a
-  35-37% benchmark, avg win +1.60R, avg loss −0.86R, profit factor 1.08, and half of exits at the
-  session close as predicted.
-- **Four of those twelve trades were only recovered by the Bug 8 fix**, two of them the largest
-  winners in the sample. Before the fix the visible record read 7 trades and −£42.51.
+- **The 26-trade review (20 August) came back INCONCLUSIVE, not failed.** Headline: 26 trades,
+  8 wins (30.8%), net −£9.51, pooled PF 0.93. Win rate (30.8% vs a 35-37% benchmark) and average
+  loss (−0.74R vs −0.68 to −0.70R) both tracked. What did not: average win **1.10R against
+  1.78-2.73R**, win/loss ratio 1.48x against 2.6-3.9x, and **0 of 26 trades hit target**.
+- That divergence was traced to Bug 9: a live-only minimum-stop filter that removed exactly the
+  tight-range setups the large R multiples come from. **All 26 trades measured a filtered version
+  of the strategy**, so the count restarts from 21 August.
+- Per strategy the samples are far too thin to select on: dow 10/2 wins/−£13.69, nas 10/4/−£38.40,
+  spx 6/2/+£42.58. SPX looks best but **one trade is 69% of its gross profit** — the project's own
+  funnel concentration gate (`max_top1_share` 0.25, `min_winners` 30) rejects that outright.
 - The earlier 16 trades measured a broken session-close exit (Bug 6) and then a whole-unit sizing
   constraint the backtest never had. They are archived, not deleted.
 - Dow is not broken: it trades rarely by design (~1 in 6 days in the backtest) and its
@@ -748,6 +752,10 @@ less at this stage than whether live behaviour matches the backtest, so that is 
 | 08-06 | spx | LONG | 18.5 | −1.01R | −23.07 | stop |
 | 08-11 | spx | SHORT | 10.0 | **+3.05R** | +59.83 | session close |
 
+> **Superseded — see Bug 9.** These 12 trades, and the 26 by 20 August, were all run with a
+> live-only minimum-stop filter the backtest never had. The shape comparison below is against a
+> filtered variant of the strategy, not the validated one.
+
 **12 trades, 4 wins (33.3%), net +£6.42.** Per strategy: dow 5 trades / 2 wins / +£2.08,
 nas 4 / 1 / −£16.54, spx 3 / 1 / +£20.88.
 
@@ -855,6 +863,69 @@ single endpoint's view of it.
 **Missing trade recovered by hand.** The 11 August Dow trade predated the fix and was added to
 `tradelog_dow-orb.csv` manually from the transaction record
 (entry 54178.20, exit 54006.70, 0.03u, −£3.95).
+
+### Bug 9 — a live-only stop filter that halved the average win (20 August 2026)
+Found during the 25-30 trade review. The live runner had a gate the backtest did not:
+
+```
+Skip: stop too tight (0.020% < 0.100%)
+```
+
+`runner.py` skipped any setup whose stop was under 0.1% of price (`min_or_fraction = 0.0010`).
+The backtest engine has no such filter — it checks only `rpu > 0` and `units >= min_units`. So
+**every live trade since 5 August was a filtered subset of the validated strategy.**
+
+**Origin.** The gate came from the Bug 1 fix (19 June 2026), where a tight opening range ballooned
+position size on the old whole-unit bot. Reasonable then; carried into the new runner; never added
+to the backtest.
+
+**Why it mattered so much.** R is defined by the stop distance, so a tighter stop produces a larger
+R multiple for the same price move and puts a fixed 10R target closer in price terms. Tight-range
+days are structurally the ones most likely to run to target. The filter removed exactly those.
+
+**Measured on train+validation** (holdout deliberately not used — it has been opened twice already):
+
+| | no filter | 0.1% filter | change |
+|---|---|---|---|
+| `nas_orb` PF | 1.83 | **1.43** | −22% |
+| `nas_orb` avg win | £374.71 | £180.39 | −52% |
+| `nas_orb` total P&L | £26,362 | £7,929 | −70% |
+| `spx_orb` PF | 1.51 | **1.13** | −25% |
+| `spx_orb` avg win | £456.39 | £201.02 | −56% |
+| `spx_orb` total P&L | £19,799 | £2,514 | −87% |
+
+**SPX at PF 1.13 would fail the 1.25 survivor bar.** The filter turned a validated strategy into
+one that would not have passed.
+
+Note the trap in those numbers: the filter *improves* win rate (33.3%→38.4% on NAS, 27.9%→34.4% on
+SPX) and nearly halves NAS's drawdown. On headline stats it looks like an improvement. It just makes
+far less money. A clean demonstration of why win rate is meaningless without profit factor.
+
+**The live evidence agreed.** Across the 26 trades to 20 August: **0 hit target**, average win
+1.10R against a backtest 1.78-2.73R, and a win/loss ratio of 1.48x. The filtered backtest's ratios
+are 2.29x and 2.16x, against 3.66x and 3.91x unfiltered — live sat closer to the filtered figures,
+as it should have, because live *was* the filtered version.
+
+**Fix (deployed 20 August 2026):** `min_or_fraction` default changed from 0.0010 to **0.0**, and the
+gate short-circuits when zero. The gate is kept in the code, documented, and still settable from
+config, so it can be re-enabled without a code change.
+
+**Why not just soften it to 0.02%?** Tested: 0.02% preserved profit factor (1.78 and 1.47, −3%) but
+still cost **18% of NAS's P&L and 35% of SPX's**. Expensive insurance against a risk that no longer
+exists: the margin cap now limits a degenerate fill to ~2.6 units on SPX at £2,000, risking under £1
+on a 0.5-point stop. Bug 1 was margin *overflow* on a bot with a forced 1-unit minimum and no margin
+cap; both of those are gone. One oddity worth recording: at 0.02% SPX's drawdown got *worse*
+(27.9%→38.4%) despite removing only 32 of 459 trades, which is sequence noise and a reminder the
+filter does nothing reliable for risk.
+
+**Consequence.** All 26 trades measured the filtered strategy, so the forward-test count restarts
+again. Third restart, each for a cause established by evidence rather than a guess.
+
+**Pattern worth naming.** This is the fourth live-vs-backtest mismatch (Bugs 6, 7, 8, 9), all found
+by the same method: compare what the broker and the backtest actually do against what the bot
+believes. None were found by reading code or watching the dashboard. A standing rule now: whenever
+live results diverge from backtest in *shape* rather than magnitude, look for a rule that exists on
+one side and not the other.
 
 ---
 

@@ -375,20 +375,27 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 20 August 2026)
+## WHERE THINGS STAND (as of 24 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
+- **Forward test restarted on a clean boundary (23 August), now at 3 trades, 1 win, −£28.69.**
+  This is the fourth attempt and the first where backtest and live share the same sizing, the same
+  exits, the same entry filter and the same risk basis. Baselines were moved to actual balances so
+  P&L and drawdown read from a true zero.
+- **The Bug 9 fix is deployed but NOT yet demonstrated.** Three sessions, no opening range under
+  0.1% of price, so every setup would have been taken under the old code too. No regression shown,
+  no benefit proven yet.
 - **The 26-trade review (20 August) came back INCONCLUSIVE, not failed.** Headline: 26 trades,
   8 wins (30.8%), net −£9.51, pooled PF 0.93. Win rate (30.8% vs a 35-37% benchmark) and average
   loss (−0.74R vs −0.68 to −0.70R) both tracked. What did not: average win **1.10R against
   1.78-2.73R**, win/loss ratio 1.48x against 2.6-3.9x, and **0 of 26 trades hit target**.
 - That divergence was traced to Bug 9: a live-only minimum-stop filter that removed exactly the
   tight-range setups the large R multiples come from. **All 26 trades measured a filtered version
-  of the strategy**, so the count restarts from 21 August.
+  of the strategy**, so the count restarts (from a clean boundary set on 23 August — see Phase 12).
 - Per strategy the samples are far too thin to select on: dow 10/2 wins/−£13.69, nas 10/4/−£38.40,
   spx 6/2/+£42.58. SPX looks best but **one trade is 69% of its gross profit** — the project's own
   funnel concentration gate (`max_top1_share` 0.25, `min_winners` 30) rejects that outright.
@@ -926,6 +933,68 @@ by the same method: compare what the broker and the backtest actually do against
 believes. None were found by reading code or watching the dashboard. A standing rule now: whenever
 live results diverge from backtest in *shape* rather than magnitude, look for a rule that exists on
 one side and not the other.
+
+---
+
+## PHASE 12 — Clean measurement boundary, and the fourth restart
+*(23-24 August 2026)*
+
+### The reset (23 August)
+With Bug 9 fixed, the live figures the dashboard and the P&L projection sheet were reading still
+blended the filtered variant's 26 trades with the post-fix ones. A blended number is worse than a
+missing one, so the measurement was reset with a hard boundary at 23 August 2026.
+
+Done outside market hours, per the rule learned on 4 August.
+
+**Archived, not deleted** (`archive/2026-08-21-pre-bug9-reset/`):
+- Oanda transaction dumps straight from the broker for all three accounts (84 / 67 / 82
+  transactions). These corroborate the local logs independently of the accounts themselves.
+- All three tradelogs, state files and status files.
+
+**Baselines moved to actual balances** so P&L and drawdown read from a true zero rather than from a
+notional £2,000: nas £1,947.06, spx £2,029.60, dow £2,000.36. The balances themselves were **not**
+reset — the money lost to the filtered variant was really lost, and continuity of the broker record
+is worth more than round numbers.
+
+**Cost of the filtered run: about £9.50** across the three accounts. (An earlier note in this log
+put it at £2.39; that was wrong, because spx started from £2,007.11 rather than £2,000 after the
+4 August contamination incident.)
+
+### Why the boundary sits where it does
+Three trades were taken on 21 August, after the Bug 9 fix but before the reset. They were archived
+rather than carried forward, and the reasoning matters: **all three had stops above the old 0.1%
+threshold**, so they would have been taken under the old code too. They are the first three trades
+that *could* have benefited from the fix, not the first three that did. "Everything after the reset"
+is a defensible boundary; "three trades that happened to fall between the fix and the reset" is not.
+
+### First day of the clean count (24 August)
+
+| strat | stop | stop % | R:R | result | £ | exit |
+|---|---|---|---|---|---|---|
+| spx | 13.8 pts | 0.180% | 10R | −1.00R | −£21.48 | stop |
+| nas | 220.4 pts | 0.761% | 10R | **−0.51R** | −£7.65 | session close |
+| dow | 193.5 pts | 0.362% | 5R | +0.13R | +£0.44 | session close |
+
+3 trades, 1 win, −£28.69. Sizing landed at 101%, 101% and 86% of budget (dow low because 0.032
+units floors to 0.03 — the known under-risking at this balance).
+
+The NAS trade is the session-close exit earning its keep again: flattened at −0.51R where a full
+stop would have cost −1R, saving roughly £7.50 on that trade alone. Across the last six non-stopped
+trades, that exit has salvaged or improved five of them.
+
+One caution for later: dow's +£0.44 "win" is a scratch. At 0.03 units and 86% of intended risk, its
+outcomes at £2,000 are so compressed that the win/loss label carries almost no information. Its win
+rate should not be read as meaningful.
+
+### Still outstanding — the Bug 9 fix is NOT yet demonstrated
+Three sessions since the fix (21, 24 August) and **not one opening range has come in under 0.1% of
+price**. Every setup would have been taken under the old code too, so the fix has shown no
+regression but has not yet been proven to do anything.
+
+For context, six sub-0.1% setups appeared in the eight sessions *before* the fix, roughly one every
+one to two sessions. Three sessions without one is ordinary variance in range width. If it reaches
+five or six sessions with none, the gate should be re-checked rather than assumed disabled. **This
+section is to be updated when a tight-range session actually occurs.**
 
 ---
 

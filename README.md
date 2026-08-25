@@ -112,6 +112,15 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
+**Live now (24 August 2026): 3 trades, 1 win, −£28.69**, counted from a clean boundary set on
+23 August. This is the fourth restart and the first where the backtest and the live system share the
+same sizing, exits, entry filter and risk basis. The earlier trades are archived — along with
+transaction dumps taken straight from the broker — rather than deleted.
+
+The Bug 9 fix itself is **not yet demonstrated**: three sessions have passed without a single
+opening range under 0.1% of price, so every setup would have been taken under the old code too. No
+regression, but no proof of benefit either. That gets updated when a tight-range session occurs.
+
 **So all 26 trades measured a filtered version of the strategy, and the count restarts again.** That
 is the third restart, each one for a cause established from evidence rather than a guess. It is also
 the fourth live-vs-backtest mismatch found (see `APEXALGO_PROJECT_LOG.md`, Bugs 6, 7, 8 and 9), all

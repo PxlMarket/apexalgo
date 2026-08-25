@@ -126,8 +126,12 @@ SPX at 1.13 fails the 1.25 survivor bar — the filter turned a survivor into a 
 *raised* win rate (27.9%→34.4%) and cut NAS's drawdown while destroying profitability, which is the
 clearest example in this project of why win rate is meaningless without profit factor.
 
-The filter was disabled on 20 August and **the live count restarts from 21 August**. The 26 trades
-are retained as a record of what the filtered variant produced, not as a test of the strategy.
+The filter was disabled on 20 August. The live count restarts from a clean boundary set on
+**23 August 2026**; the 26 trades are archived (with transaction dumps taken straight from the
+broker) as a record of what the filtered variant produced, not as a test of the strategy.
+
+**The fix is not yet demonstrated.** As of 24 August, three sessions have passed without a single
+opening range under 0.1% of price, so nothing has tested it. No regression, no proven benefit.
 
 ## Notes on specific results worth remembering
 

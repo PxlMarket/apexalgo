@@ -119,6 +119,13 @@ accounts used for the July forward test), `-005` (spare).
 
 ## Operational rules learned the hard way
 
+- **Reset the measurement, not the money.** When a bug means past trades measured the wrong thing,
+  move `baseline_equity` to the current balance and archive the logs. Do not reset broker balances:
+  losses that really happened should stay visible, and continuity of the broker record is the thing
+  that makes the logs verifiable.
+- **Archive the broker's own record, not just your own.** Before any reset, dump
+  `/v3/accounts/<id>/transactions/idrange` to a dated archive folder. Local logs can be lost or
+  doubted; the broker's transaction history corroborates them independently.
 - **Only archive or delete `state_*.json` outside market hours.** `day_committed` in the strategy
   state is what stops a restart re-firing the day's signal. Wiping it during an open New York
   session makes the runner find that day's 09:30 candle still in its history and enter at whatever
@@ -231,7 +238,11 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
-  live-vs-backtest. **The count restarts from 21 August 2026.** The 26 trades to 20 August were run
+  live-vs-backtest. **The count restarts from a clean boundary set on 23 August 2026** and stands at
+  3 trades, 1 win, −£28.69 as of 24 August.
+- **Demonstrate the Bug 9 fix.** Three sessions have passed with no opening range under 0.1% of
+  price, so nothing has yet tested it. If five or six sessions pass with none, re-check that the
+  gate really is disabled rather than assuming it. The 26 trades to 20 August were run
   with a live-only minimum-stop filter the backtest never had (Bug 9), so they measured a filtered
   version of the strategy: win rate and average loss tracked, but average win was 1.10R against
   1.78-2.73R and none of the 26 reached target.

@@ -18,6 +18,32 @@ from zoneinfo import ZoneInfo
 NY_TZ = ZoneInfo("America/New_York")
 
 
+def _err(e, limit: int = 220) -> str:
+    """Condense a broker exception into ONE readable log line.
+
+    Oanda returns a full HTML error page during outages. Logging it raw dumped
+    ~26 lines of CSS (plus a base64 logo) per incident into journald: a day with
+    17 blips produced 450 log lines and buried the errors that mattered. This
+    keeps the parts that were ever useful — the HTTP status and any JSON
+    errorMessage — and throws away the markup.
+    """
+    s = str(e).strip()
+    low = s.lower()
+    if "<!doctype" in low or "<html" in low or "</div>" in low:
+        import re
+        code = re.search(r"\b([45]\d{2})\b", s)
+        return (f"[broker returned an HTML error page, {len(s)} chars"
+                + (f", status {code.group(1)}" if code else "")
+                + "] likely an outage or gateway error")
+    if len(s) > limit:
+        import re
+        m = re.search(r'"errorMessage"\s*:\s*"([^"]{0,160})"', s)
+        if m:
+            return f"{m.group(1)} [+{len(s) - len(m.group(1))} chars trimmed]"
+        return s[:limit] + f" [+{len(s) - limit} chars trimmed]"
+    return s
+
+
 @dataclass
 class Candle:
     time: datetime
@@ -82,7 +108,7 @@ class OandaBroker:
             self.log.error("oandapyV20 not installed: "
                            "pip install oandapyV20 --break-system-packages")
         except Exception as e:
-            self.log.error(f"Connection failed: {e}")
+            self.log.error(f"Connection failed: {_err(e)}")
             self.connected = False
 
     def is_alive(self) -> bool:
@@ -130,7 +156,7 @@ class OandaBroker:
                                   float(m["l"]), float(m["c"])))
             return out
         except Exception as e:
-            self.log.error(f"Candle fetch error: {e}")
+            self.log.error(f"Candle fetch error: {_err(e)}")
             return []
 
     def get_balance(self) -> Optional[float]:
@@ -140,7 +166,7 @@ class OandaBroker:
             self._api.request(r)
             return float(r.response["account"]["NAV"])
         except Exception as e:
-            self.log.error(f"Balance error: {e}")
+            self.log.error(f"Balance error: {_err(e)}")
             return None
 
     def has_open_position(self) -> Optional[bool]:
@@ -157,7 +183,7 @@ class OandaBroker:
                         return True
             return False
         except Exception as e:
-            self.log.error(f"Position check error: {e}")
+            self.log.error(f"Position check error: {_err(e)}")
             return None
 
     def account_info(self) -> Optional[dict]:
@@ -181,7 +207,7 @@ class OandaBroker:
             return {"margin_available": margin_available,
                     "margin_rate": margin_rate, "price": price}
         except Exception as e:
-            self.log.error(f"Account info error: {e}")
+            self.log.error(f"Account info error: {_err(e)}")
             return None
 
     def market_order(self, sig: Signal) -> Optional[str]:
@@ -205,10 +231,10 @@ class OandaBroker:
             fill = r.response.get("orderFillTransaction")
             if fill:
                 return fill.get("tradeOpened", {}).get("tradeID") or fill.get("id")
-            self.log.error(f"Order not filled: {r.response}")
+            self.log.error(f"Order not filled: {_err(r.response, 400)}")
             return None
         except Exception as e:
-            self.log.error(f"Market order error: {e}")
+            self.log.error(f"Market order error: {_err(e)}")
             return None
 
     def find_trade_close_in_transactions(self, trade_id, since_id=None):
@@ -239,7 +265,7 @@ class OandaBroker:
                             "pnl": float(tr.get("realizedPL") or 0)}
             return None
         except Exception as e:
-            self.log.error(f"Transaction scan error: {e}")
+            self.log.error(f"Transaction scan error: {_err(e)}")
             return None
 
     def get_closed_trade_by_id(self, trade_id: str) -> Optional[dict]:
@@ -261,7 +287,7 @@ class OandaBroker:
                 self.log.warning(f"Trade {trade_id} not on /trades; "
                                  "reconciling from the transaction stream.")
                 return self.find_trade_close_in_transactions(trade_id)
-            self.log.error(f"Closed trade lookup error: {e}")
+            self.log.error(f"Closed trade lookup error: {_err(e)}")
             return None
 
     def close_position(self) -> bool:
@@ -310,7 +336,7 @@ class OandaBroker:
                 # now means it closed between the check and the close request.
                 self.log.info("Close: position closed between check and request.")
                 return True
-            self.log.error(f"CLOSE FAILED, position may still be open: {e}")
+            self.log.error(f"CLOSE FAILED, position may still be open: {_err(e)}")
             return False
 
     def gbp_conversion(self) -> float:
@@ -327,5 +353,5 @@ class OandaBroker:
                 gbpusd = (bid + ask) / 2
                 return 1.0 / gbpusd
         except Exception as e:
-            self.log.warning(f"GBP rate fetch failed: {e}, using 1/1.27")
+            self.log.warning(f"GBP rate fetch failed: {_err(e)}, using 1/1.27")
         return 1.0 / 1.27

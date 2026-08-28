@@ -119,6 +119,10 @@ accounts used for the July forward test), `-005` (spare).
 
 ## Operational rules learned the hard way
 
+- **A physical constraint the backtest does not model is still a live-vs-backtest divergence.**
+  The runner's margin cap is correct and necessary, but the backtest had no margin model at all, so
+  it assumed a position size a £2,000 account cannot fund. Modelling it cut backtested profit by 44%
+  (Phase 13). Check the *modelling* gaps as well as the code ones.
 - **Reset the measurement, not the money.** When a bug means past trades measured the wrong thing,
   move `baseline_equity` to the current balance and archive the logs. Do not reset broker balances:
   losses that really happened should stay visible, and continuity of the broker record is the thing
@@ -239,10 +243,14 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
   live-vs-backtest. **The count restarts from a clean boundary set on 23 August 2026** and stands at
-  3 trades, 1 win, −£28.69 as of 24 August.
-- **Demonstrate the Bug 9 fix.** Three sessions have passed with no opening range under 0.1% of
-  price, so nothing has yet tested it. If five or six sessions pass with none, re-check that the
-  gate really is disabled rather than assuming it. The 26 trades to 20 August were run
+  15 trades, 5 wins (33.3%), −£45.78 as of 28 August. Judge against the margin-corrected benchmark
+  (NAS PF 1.59 / SPX 1.39), not the earlier 1.70 / 1.40.
+- **Done: the Bug 9 fix was demonstrated on 28 August** (an SPX range of 0.035% traded where the
+  old code would have skipped it). The gate was also verified genuinely disabled on 26 August, at
+  the five-session threshold this project had committed to.
+- **Consider whether SPX is the right instrument at £2,000.** Its tight stops are what make it
+  attractive and also what causes margin to bind on 25% of its trades (Phase 13). Not a question to
+  answer at n=15. The 26 trades to 20 August were run
   with a live-only minimum-stop filter the backtest never had (Bug 9), so they measured a filtered
   version of the strategy: win rate and average loss tracked, but average win was 1.10R against
   1.78-2.73R and none of the 26 reached target.

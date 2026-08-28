@@ -86,6 +86,7 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 | strategy | trades | win rate | PF | max DD | avg win | avg loss | streak | MC dd95 | return |
 |---|---|---|---|---|---|---|---|---|---|
 | `nas_orb` | 155 | 36.8% | 1.70 | 11.3% | £268.11 | £91.51 | 13 | 37.9% | +63.1% |
+<!-- PF figures in this table assume no margin constraint; see "Margin model added" below -->
 | `spx_orb` | 154 | 35.1% | 1.40 | 17.0% | £241.79 | £93.22 | 11 | 33.4% | +37.3% |
 
 **Both still clear the survivor bar.** What moved and why:
@@ -130,8 +131,32 @@ The filter was disabled on 20 August. The live count restarts from a clean bound
 **23 August 2026**; the 26 trades are archived (with transaction dumps taken straight from the
 broker) as a record of what the filtered variant produced, not as a test of the strategy.
 
-**The fix is not yet demonstrated.** As of 24 August, three sessions have passed without a single
-opening range under 0.1% of price, so nothing has tested it. No regression, no proven benefit.
+**The fix was demonstrated on 28 August 2026**: an SPX opening range of 2.7 points (0.035% of
+price) traded, where the old code would have skipped it.
+
+### Margin model added (28 August 2026)
+
+The engine had **no margin model**, so it assumed the risk-based position size is always affordable.
+Live it is not: a £2,000 account cannot fund the size a very tight stop implies, and `runner.py`
+correctly caps it. `simulate` was given `margin_rate` / `margin_safety` (default 0, so prior results
+reproduce identically) and re-run on **train+validation only** — the holdout was not re-opened.
+
+| | `nas_orb` no margin | with margin | `spx_orb` no margin | with margin |
+|---|---|---|---|---|
+| profit factor | 1.83 | **1.59** | 1.51 | **1.39** |
+| avg win | £374.71 | £255.85 | £456.39 | £311.00 |
+| total P&L | £26,362 | £14,766 | £19,799 | £11,161 |
+| max drawdown | 23.0% | 16.9% | 27.9% | 23.6% |
+| trades capped | 0 | 48 (10%) | 0 | **116 (25%)** |
+
+Both still clear the survivor bar. Margin binds when
+`stop < risk_pct × GBPUSD × price × margin_rate / safety`, and **equity cancels**, so it is a fixed
+point distance at any account size (~6.9 pts spx, ~19.9 nas, ~12.0 dow).
+
+**The benchmark for judging live results is therefore NAS PF 1.59 / SPX 1.39**, not the 1.70 / 1.40
+recorded above. Those earlier figures assumed margin a £2,000 account does not have. Note also that
+profit factor falls only 8-13% while total P&L falls 44%: the edge survives, far less of it is
+captured.
 
 ## Notes on specific results worth remembering
 

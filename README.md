@@ -112,14 +112,37 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
-**Live now (24 August 2026): 3 trades, 1 win, −£28.69**, counted from a clean boundary set on
-23 August. This is the fourth restart and the first where the backtest and the live system share the
+**Live now (28 August 2026): 15 trades, 5 wins (33.3%), −£45.78, PF 0.66**, counted from a clean
+boundary set on 23 August. Average win +1.37R, average loss −0.88R, against a corrected benchmark of
+PF 1.59 (NAS) / 1.39 (SPX). Half the sample needed for a review, and daily swings are large because
+the three instruments are highly correlated at the US open — 27 August produced three wins, 26 and
+28 August three losses each. This is the fourth restart and the first where the backtest and the live system share the
 same sizing, exits, entry filter and risk basis. The earlier trades are archived — along with
 transaction dumps taken straight from the broker — rather than deleted.
 
-The Bug 9 fix itself is **not yet demonstrated**: three sessions have passed without a single
-opening range under 0.1% of price, so every setup would have been taken under the old code too. No
-regression, but no proof of benefit either. That gets updated when a tight-range session occurs.
+The Bug 9 fix was **demonstrated on 28 August**, seven sessions later: an SPX opening range of
+2.7 points (0.035% of price) traded, where the old code would have skipped it. It lost £33.30, which
+proves the mechanism works and nothing at all about whether such trades are profitable.
+
+**A fifth live-vs-backtest divergence surfaced on the same trade**, and this one is a modelling gap
+rather than a code fault. The runner logged `Margin cap: 10.19 -> 3.92`: the risk-based size needed
+about £2,628 of margin on a £2,026 account, so it was physically impossible and the margin gate
+correctly reduced it. But **the backtest has no margin model at all**, so it assumes full size is
+always available.
+
+Giving the backtest a margin model (train+validation only — the holdout was not re-opened) shows the
+cost:
+
+| | `nas_orb` | `spx_orb` |
+|---|---|---|
+| profit factor | 1.83 → **1.59** | 1.51 → **1.39** |
+| total P&L | −44% | −44% |
+| trades margin-capped | 48 (10%) | **116 (25%)** |
+
+Both still clear the survivor bar, so the edge holds at £2,000. But a quarter of SPX trades are
+capped, total profit falls 44% while profit factor falls only 8-13%, and drawdown *improves* — the
+same trap as the Bug 9 filter, where constraining the highest-leverage trades looks safer and earns
+less. The benchmark live is judged against is now **NAS 1.59 / SPX 1.39**, not 1.70 / 1.40.
 
 **So all 26 trades measured a filtered version of the strategy, and the count restarts again.** That
 is the third restart, each one for a cause established from evidence rather than a guess. It is also

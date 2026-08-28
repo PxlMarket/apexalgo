@@ -375,14 +375,23 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 24 August 2026)
+## WHERE THINGS STAND (as of 28 August 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Forward test restarted on a clean boundary (23 August), now at 3 trades, 1 win, −£28.69.**
+- **Forward test at 15 trades, 5 wins (33.3%), −£45.78, PF 0.66** since the 23 August boundary.
+  Avg win +1.37R, avg loss −0.88R. Half the sample size needed for a review, and the daily swings
+  are large because the three instruments are highly correlated at the US open (27 Aug: three wins;
+  26 and 28 Aug: three losses each).
+- **Bug 9 fix DEMONSTRATED on 28 August** — an SPX range of 0.035% traded where the old code would
+  have skipped it (Phase 12).
+- **Benchmark corrected (Phase 13): NAS PF 1.59, SPX PF 1.39**, down from 1.70/1.40, after giving
+  the backtest the margin model it never had. The old figures assumed margin a £2,000 account does
+  not have.
+- **Forward test restarted on a clean boundary (23 August).**
   This is the fourth attempt and the first where backtest and live share the same sizing, the same
   exits, the same entry filter and the same risk basis. Baselines were moved to actual balances so
   P&L and drawdown read from a true zero.
@@ -406,7 +415,9 @@ part of the sample is not the validated strategy:
 - **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
   previously planned, NAS would essentially never trade and SPX only on its tightest days.
   This must be resolved before real money.
-- **Live benchmark, re-measured at live-matched sizing** (Phase 10): NAS 36.8% win rate, PF 1.70,
+- **Live benchmark** — superseded by Phase 13, which corrects PF to **1.59 (NAS) / 1.39 (SPX)**
+  after modelling margin. The Phase 10 figures below assumed margin a £2,000 account does not have:
+  NAS 36.8% win rate, PF 1.70,
   max DD 11.3%, avg win £268 / avg loss £92, worst streak 13. SPX 35.1%, PF 1.40, max DD 17.0%,
   avg win £242 / avg loss £93, worst streak 11. Expect roughly 1 win in 3, and do not treat a losing
   run shorter than ~11 as evidence of a problem.
@@ -986,7 +997,20 @@ One caution for later: dow's +£0.44 "win" is a scratch. At 0.03 units and 86% o
 outcomes at £2,000 are so compressed that the win/loss label carries almost no information. Its win
 rate should not be read as meaningful.
 
-### Still outstanding — the Bug 9 fix is NOT yet demonstrated
+### Bug 9 fix — DEMONSTRATED (28 August 2026)
+On 28 August, seven sessions after the fix, SPX finally produced a genuinely tight opening range:
+**2.7 points, 0.035% of price**, well under the old 0.100% threshold. Under the previous code that
+setup would have been skipped with `Skip: stop too tight`. It traded.
+
+The trade lost £33.30. That says nothing about whether taking such setups is profitable — one trade
+cannot — only that the mechanism now works as intended.
+
+Before this, five sessions had passed with no sub-0.1% range, reaching the threshold at which this
+log had committed to re-checking rather than assuming. That check was done on 26 August:
+`min_or_fraction` defaults to `0.0`, the gate is guarded by `> 0` so it cannot fire, and no config
+overrides it. The absence of tight ranges was market conditions, not a broken fix.
+
+### Superseded — the original "not yet demonstrated" note
 Three sessions since the fix (21, 24 August) and **not one opening range has come in under 0.1% of
 price**. Every setup would have been taken under the old code too, so the fix has shown no
 regression but has not yet been proven to do anything.
@@ -995,6 +1019,91 @@ For context, six sub-0.1% setups appeared in the eight sessions *before* the fix
 one to two sessions. Three sessions without one is ordinary variance in range width. If it reaches
 five or six sessions with none, the gate should be re-checked rather than assumed disabled. **This
 section is to be updated when a tight-range session actually occurs.**
+
+---
+
+## PHASE 13 — The backtest had no margin model
+*(28 August 2026)*
+
+### How it surfaced
+The same 28 August SPX trade that demonstrated the Bug 9 fix also logged:
+
+```
+Margin cap: 10.19 -> 3.92
+```
+
+The risk-based size was 10.19 units; the runner took 3.92, risking **£7.86 against a £20.26
+budget — 39%**. Every other trade in the sample had landed at 99-101% of budget, so this stood out.
+
+**This is correct live behaviour, not a bug.** 10.19 units of SPX at 3.33% margin needs about £2,628
+of margin on a £2,026 account. The trade is physically impossible at full size. The runner's margin
+gate (added after Bug 1, which was margin overflow) did exactly its job.
+
+**The problem is that the backtest has no margin model at all.** It assumes the risk-based size is
+always available. So on tight-stop days live under-risks relative to the backtest — the fifth
+live-vs-backtest divergence found, and the first that is a modelling gap rather than a code fault.
+
+### The threshold, which has a useful property
+Margin binds when:
+
+```
+stop  <  risk_pct × GBPUSD × price × margin_rate / margin_safety
+```
+
+**Equity cancels out.** It is a fixed point distance at any account size:
+
+| strategy | risk | margin binds below |
+|---|---|---|
+| `spx_orb` | 1.00% | ~6.9 pts |
+| `nas_orb` | 0.75% | ~19.9 pts |
+| `dow_orb` | 0.25% | ~12.0 pts |
+
+(margin_rate 1/30, safety 0.5 — the live spread-bet account values.)
+
+### Measured (train+validation, `margin_model_patch.py`)
+`simulate` was given `margin_rate` / `margin_safety`, defaulting to 0 so existing results reproduce
+identically. Run on train+validation only — the holdout was **not** re-opened.
+
+| | `nas_orb` | | `spx_orb` | |
+|---|---|---|---|---|
+| | no margin | with margin | no margin | with margin |
+| profit factor | 1.83 | **1.59** (−13%) | 1.51 | **1.39** (−8%) |
+| avg win | £374.71 | £255.85 (−32%) | £456.39 | £311.00 (−32%) |
+| avg loss | −£102.32 | −£80.29 | −£116.68 | −£86.55 |
+| total P&L | £26,362 | £14,766 (**−44%**) | £19,799 | £11,161 (**−44%**) |
+| max drawdown | 23.0% | 16.9% | 27.9% | 23.6% |
+| trades capped | 0 | **48 (10%)** | 0 | **116 (25%)** |
+
+**Both still clear the survivor bar** (PF ≥ 1.25, max DD ≤ 25%). The edge survives a realistic
+margin model at £2,000.
+
+Three things worth drawing out:
+
+- **Margin binds far more often than expected.** A quarter of all SPX trades are capped. This is a
+  routine constraint at this account size, not a rare edge case.
+- **Total P&L falls 44% while profit factor falls only 8-13%.** That is the honest cost: the edge
+  survives, but far less of it is captured. Holdout-equivalent returns of +263% and +198% become
+  +148% and +112%.
+- **Drawdown improves**, which is the same trap as the Bug 9 filter: capping size on the
+  highest-leverage trades reduces variance in both directions. It looks safer and earns less.
+
+### Consequence: the benchmark was overstated
+The figures live was being judged against (NAS PF 1.70, SPX 1.40) assumed margin that a £2,000
+account does not have. **The realistic benchmark is NAS 1.59 / SPX 1.39.** A modest correction, but
+it is the difference between a fair comparison and a flattering one.
+
+### What was deliberately NOT done
+- **The margin cap was not loosened.** It is a physical constraint, and Bug 1 was margin overflow.
+- **The holdout was not re-opened.** It has been looked at twice. Train+validation establishes the
+  size and direction of the effect, both strategies clear the bar, and re-opening the holdout to
+  shave a benchmark number is not worth the erosion.
+- **The margin parameters were not swept.** `margin_rate` 1/30 and `safety` 0.5 are properties of
+  the broker account and of `runner.py`, not tunables.
+
+### Open question, not yet acted on
+SPX's tight stops are what make it attractive and also what makes margin bind on a quarter of its
+trades. Whether it remains the right instrument at £2,000 is a real question, but not one to answer
+at n=15 live trades.
 
 ---
 

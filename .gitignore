@@ -43,3 +43,6 @@ apexalgo/twelvedata_key
 
 apexalgo_research/data/
 apexalgo_research/results/*.parquet
+
+APEXALGO_BOT_REFERENCE.docx
+APEXALGO_BOT_REFERENCE*

@@ -73,6 +73,10 @@ def _row(r: dict) -> dict:
     cc = gr.get("concentration", {})
     out["n_winners"] = cc.get("n_winners")
     out["top5pct_share"] = cc.get("top5pct_share")
+    ex = r.get("exposure") or {}
+    out["worst_day_r"] = ex.get("worst_day_r")
+    out["worst_trade_r"] = ex.get("worst_trade_r")
+    out["max_concurrent"] = ex.get("max_concurrent")
     out["pval"] = r.get("pval")
     out["ts"] = datetime.now(timezone.utc).isoformat()
     return out

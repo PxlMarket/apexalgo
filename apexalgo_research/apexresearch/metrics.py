@@ -238,3 +238,32 @@ def monte_carlo_dd_p95(pnl: np.ndarray, n: int = 500, seed: int = 0) -> float:
         peak = np.maximum.accumulate(eq)
         out[k] = ((peak - eq) / peak * 100).max()
     return round(float(np.percentile(out, 95)), 1)
+
+
+def concurrent_exposure(trades, risk_per_trade: float) -> dict:
+    """How much risk is open at once when correlated instruments fire together.
+
+    Pooled drawdown already captures the SIZE of correlated losses: summing is
+    summing, and under flat risk the order within a day does not matter. What it
+    does not capture is that four instruments each risking 1R on the same
+    morning is a 4R position, and the account has to carry that margin and
+    survive that day.
+
+    Returns the worst aggregated day in R, and how many instruments were
+    typically live together. This is reported, not gated: the right response is
+    usually to size for the concurrency, not to discard the strategy.
+    """
+    import numpy as np
+    import pandas as pd
+    if trades is None or len(trades) == 0 or risk_per_trade <= 0:
+        return {"worst_day_r": 0.0, "max_concurrent": 0, "mean_concurrent": 0.0}
+    t = trades.copy()
+    day = pd.to_datetime(t["close_time"]).dt.date
+    by_day = t.groupby(day)["pnl"].agg(["sum", "count"])
+    worst = float(by_day["sum"].min())
+    return {
+        "worst_day_r": round(worst / risk_per_trade, 2),
+        "worst_trade_r": round(float(t["pnl"].min()) / risk_per_trade, 2),
+        "max_concurrent": int(by_day["count"].max()),
+        "mean_concurrent": round(float(by_day["count"].mean()), 2),
+    }

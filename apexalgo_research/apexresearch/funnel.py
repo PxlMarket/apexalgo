@@ -29,6 +29,7 @@ import pandas as pd
 from . import strategies as S
 from .engine import simulate, config_hash, SizingSpec
 from .metrics import (stats_row, sharpe_per_trade, deflated_sharpe, bootstrap_pf,
+                      concurrent_exposure,
                       benjamini_hochberg, pval_from_trades, monte_carlo_dd_p95,
                       concentration)
 
@@ -206,15 +207,20 @@ def gate_sensitivity(res, g, ctx):
     pfs = []
     for nc in neigh:
         tr, _ = run_pooled(nc, ctx["frames"], ctx["specs"], ctx["sizing"], ctx["baseline"])
-        s = stats_row(tr)
+        s = stats_row(tr, baseline=ctx["baseline"])
         pfs.append(s["pf"] if s else 0.0)
     pfs = np.array([p if np.isfinite(p) else 10.0 for p in pfs])
     frac_above_1 = float((pfs > 1.0).mean())
+    # worst_drop <= 1.0 was VACUOUS: PF cannot go negative, so this ratio never
+    # exceeds 1 and the condition was always true. sens_tolerance now actually
+    # binds, which is the difference between a gate and a decoration.
     worst_drop = float((base_pf - pfs.min()) / base_pf) if base_pf > 0 else 1.0
-    ok = frac_above_1 >= g.sens_min_pass and worst_drop <= 1.0
+    ok = frac_above_1 >= g.sens_min_pass and worst_drop <= g.sens_tolerance
     return ok, {"neighbours": len(neigh), "neighbour_pf_min": round(float(pfs.min()), 3),
                 "neighbour_pf_median": round(float(np.median(pfs)), 3),
-                "neighbour_frac_above_1": round(frac_above_1, 2)}
+                "neighbour_frac_above_1": round(frac_above_1, 2),
+                "worst_drop": round(worst_drop, 3),
+                "sens_tolerance": g.sens_tolerance}
 
 
 def gate_bootstrap(res, g):
@@ -243,6 +249,13 @@ def evaluate(cfg: dict, ctx: dict, g: Gates) -> dict:
                                sizing=ctx["sizing"].__dict__, data=ctx["data_tag"]),
            "gate_results": {}, "died_at": None, "passed": False}
 
+    # p-value is computed for EVERY config with a usable sample, because the
+    # FDR correction below needs the full set of hypotheses, not the survivors.
+    if not trades.empty and len(trades) >= 3:
+        res["pval"] = pval_from_trades(trades["pnl"].values)
+        res["exposure"] = concurrent_exposure(
+            trades, abs(s["avg_loss"]) if s.get("avg_loss") else 1.0)
+
     checks = [
         ("min_trades", lambda: gate_min_trades(res, g)),
         ("concentration", lambda: gate_concentration(res, g)),
@@ -262,7 +275,6 @@ def evaluate(cfg: dict, ctx: dict, g: Gates) -> dict:
             res["died_at"] = name
             return res
     res["passed"] = True     # pending batch-level FDR
-    res["pval"] = pval_from_trades(trades["pnl"].values)
     return res
 
 
@@ -270,13 +282,25 @@ def apply_fdr(results: list[dict], g: Gates) -> list[dict]:
     """Batch-level gate. Run AFTER every config, because it depends on the whole
     set of p-values. This is the gate the video's system does not have, and it
     is the one that stops 9,000 coin flips producing 500 'survivors'."""
-    live = [r for r in results if r.get("passed")]
-    if not live:
+    # BH must run over EVERY hypothesis tested, not just the ones that survived
+    # the earlier gates. Those gates select on the same data, so survivor
+    # p-values are not a random draw from the null. Correcting against the
+    # survivor count instead of the trial count made the rank-1 threshold q/500
+    # rather than q/9000 in a 9,000-config sweep: an 18x weaker correction.
+    scored = [r for r in results if r.get("pval") is not None]
+    if not scored:
         return results
-    keep = benjamini_hochberg(np.array([r["pval"] for r in live]), q=g.fdr_q)
-    for r, k in zip(live, keep):
-        r["gate_results"]["fdr"] = {"pass": bool(k), "pval": round(r["pval"], 6),
-                                    "q": g.fdr_q, "n_tested_in_batch": len(live)}
+    pvals = np.array([r["pval"] for r in scored])
+    keep = benjamini_hochberg(pvals, q=g.fdr_q)
+    keep_by_hash = {r["hash"]: bool(k) for r, k in zip(scored, keep)}
+    n_rejected = int(keep.sum())
+    for r in results:
+        if not r.get("passed"):
+            continue
+        k = keep_by_hash.get(r["hash"], False)
+        r["gate_results"]["fdr"] = {
+            "pass": k, "pval": round(r["pval"], 6), "q": g.fdr_q,
+            "n_hypotheses": len(scored), "n_below_threshold": n_rejected}
         if not k:
             r["passed"] = False
             r["died_at"] = "fdr"

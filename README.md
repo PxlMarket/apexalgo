@@ -37,14 +37,20 @@ Out of 80 strategies tested across eight batches, these are the three survivors.
 ## Repo layout
 
 - `apexalgo/` — the live production system (broker, strategy, runner, manager, dashboard). See
-  `SYSTEM_OVERVIEW.md`.
-- `*.ipynb` — the backtest notebooks, one per batch, with saved results.
-- `BACKTEST_LOG.md` — the auditable table of every strategy tested and which survived.
-- `DEVELOPMENT_LOG.md` — a dated, first-person build diary from the start of the project.
-- `APEXALGO_PROJECT_LOG.md` — the technical log of systems and fixes.
-- `SYSTEM_OVERVIEW.md` — architecture of the current multi-account system.
-- `casper_bot_production.py`, `orb_bot.py`, `*.service` — earlier single-account bot and its
-  services, kept as the record of the development and debugging phase (now retired).
+  `docs/SYSTEM_OVERVIEW.md`. This maps directly to `/root/apexalgo/` on the VPS.
+- `apexalgo_research/` — the automated validation funnel: cheap-first gates, walk-forward,
+  bootstrap, deflated Sharpe and a Benjamini-Hochberg FDR correction across the whole batch,
+  with positive and negative controls.
+- `docs/` — the dated logs:
+  - `docs/BACKTEST_LOG.md` — the auditable table of every strategy tested and which survived.
+  - `docs/DEVELOPMENT_LOG.md` — a dated, first-person build diary from the start of the project.
+  - `docs/APEXALGO_PROJECT_LOG.md` — the technical log of systems, bugs and fixes.
+  - `docs/SYSTEM_OVERVIEW.md` — architecture of the current multi-account system.
+- `notebooks/` — the backtest notebooks, one per batch, with saved results.
+- `patches/` — engine patches applied to those notebooks, each carrying its reasoning, what it
+  was verified against, and what was deliberately not done.
+- `legacy/` — the retired gold bot and the first single-account ORB bots, kept on purpose as the
+  record of the development phase. Nothing in there runs. See `legacy/README.md`.
 
 ## Methodology
 
@@ -199,10 +205,3 @@ account the under-1-unit gate correctly refuses every trade, because US30's open
 routinely far wider than the ~31-point stop that would let a single unit fit the risk budget. The
 honest conclusion is that this survivor may not be sizeable on a retail-sized account.
 
-## A note on the earlier files
-
-Some files here (`casper_bot_production.py`, `orb_bot.py`, the `casper*`/`nasbot`/`spxbot` services,
-the Casper gold notebooks) are from earlier phases: the original gold strategy that was honestly
-retested and retired, and the first single-account live bots. They are kept on purpose. They are the
-record of the real process, including the dead ends and the bugs found and fixed, not just the
-polished end state.

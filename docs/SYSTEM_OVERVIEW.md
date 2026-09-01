@@ -143,6 +143,10 @@ accounts used for the July forward test), `-005` (spare).
 - **Check the broker's own record against what the bot believes.** Querying `/openPositions` and
   `/transactions` directly and comparing them to the runner's log is what exposed Bugs 6, 7 and 8 —
   three separate faults in one week. This should be routine, not occasional.
+- **A third-party library's own logging can undo yours.** `oandapyV20` logs the full failed HTTP
+  response at ERROR level *before* raising, so `broker.py`'s one-line error summary was being
+  accompanied by a 192,000-character HTML dump anyway. `manager.py` now silences that logger at
+  CRITICAL. When log volume does not match the number of real incidents, check what else is logging.
 - **Any rule that exists on one side and not the other is a bug waiting to happen.** The live
   runner carried a minimum-stop filter (`min_or_fraction`) that the backtest never had; it halved
   the average win and would have failed SPX against the survivor bar (Bug 9). When live results
@@ -243,7 +247,8 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   closed: WIN exit=7605.80 pnl=+63.98`.
 - Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
   live-vs-backtest. **The count restarts from a clean boundary set on 23 August 2026** and stands at
-  15 trades, 5 wins (33.3%), −£45.78 as of 28 August. Judge against the margin-corrected benchmark
+  21 trades, 5 wins (23.8%), −£95.61 as of 1 September. Average win 1.37R against a backtest
+  1.78-2.73R — a gap now seen across three samples and the main thing to watch (Phase 14). Judge against the margin-corrected benchmark
   (NAS PF 1.59 / SPX 1.39), not the earlier 1.70 / 1.40.
 - **Done: the Bug 9 fix was demonstrated on 28 August** (an SPX range of 0.035% traded where the
   old code would have skipped it). The gate was also verified genuinely disabled on 26 August, at

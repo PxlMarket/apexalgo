@@ -102,6 +102,20 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
 £2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
+### Live comparison, clean count (1 September 2026, n=21)
+
+| metric | live (n=21) | backtest |
+|---|---|---|
+| win rate | 23.8% | 35-37% |
+| avg win | **+1.37R** | 1.78R (spx) / 2.73R (nas) |
+| avg loss | −0.85R | −0.68 to −0.70R |
+| profit factor | 0.55 | 1.39 / 1.59 |
+
+Net −£95.61. The win rate is a ~14% outcome at the benchmark rate, so the losing run is within
+what variance produces. **The average win is the number to watch**: 1.10R (pre-fix n=26), 1.37R
+(n=12) and 1.37R (n=21), a shortfall that has now survived three samples and two bug fixes. A
+streak is variance; a persistent gap in win size is a bias. To be investigated at n=30 if unchanged.
+
 ### Live comparison at the 26-trade review (20 August 2026)
 
 | metric | live (n=26) | backtest |

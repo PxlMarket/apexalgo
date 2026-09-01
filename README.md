@@ -118,11 +118,17 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
-**Live now (28 August 2026): 15 trades, 5 wins (33.3%), −£45.78, PF 0.66**, counted from a clean
-boundary set on 23 August. Average win +1.37R, average loss −0.88R, against a corrected benchmark of
-PF 1.59 (NAS) / 1.39 (SPX). Half the sample needed for a review, and daily swings are large because
-the three instruments are highly correlated at the US open — 27 August produced three wins, 26 and
-28 August three losses each. This is the fourth restart and the first where the backtest and the live system share the
+**Live now (1 September 2026): 21 trades, 5 wins (23.8%), −£95.61, PF 0.55**, counted from a clean
+boundary set on 23 August, against a benchmark of PF 1.59 (NAS) / 1.39 (SPX). Daily swings are large
+because the three instruments are highly correlated at the US open: 27 August produced three wins,
+26 and 31 August and 1 September three losses each.
+
+The losing run itself is unremarkable — 5 or fewer wins in 21 has a ~14% probability at a 36% win
+rate, and the backtest's own worst streaks were 11 and 13 trades. What is worth watching is the
+**average win: 1.37R live against 1.78-2.73R in the backtest**. That gap has now shown up in three
+separate samples, two of them after the Bug 9 fix. A losing streak is variance; a consistent
+shortfall in win size is a bias, and the same signature is what led to Bug 9. If it persists at 30
+trades it gets investigated rather than explained away. This is the fourth restart and the first where the backtest and the live system share the
 same sizing, exits, entry filter and risk basis. The earlier trades are archived — along with
 transaction dumps taken straight from the broker — rather than deleted.
 

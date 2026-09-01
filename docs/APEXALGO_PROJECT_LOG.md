@@ -375,14 +375,18 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 28 August 2026)
+## WHERE THINGS STAND (as of 1 September 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Forward test at 15 trades, 5 wins (33.3%), −£45.78, PF 0.66** since the 23 August boundary.
+- **Forward test at 21 trades, 5 wins (23.8%), −£95.61, PF 0.55** since the 23 August boundary.
+  Six straight losses across 31 Aug and 1 Sep; 16 of the last 18 trades are losers. At n=21 that is
+  roughly a 14% outcome against the benchmark, so not yet evidence of anything — but see the
+  average-win gap in Phase 14, which is a bias rather than a streak.
+- **Bug 9's fix demonstrated twice** (28 Aug 0.035%, 1 Sep 0.050%), both margin-capped as predicted.
   Avg win +1.37R, avg loss −0.88R. Half the sample size needed for a review, and the daily swings
   are large because the three instruments are highly correlated at the US open (27 Aug: three wins;
   26 and 28 Aug: three losses each).
@@ -1104,6 +1108,73 @@ it is the difference between a fair comparison and a flattering one.
 SPX's tight stops are what make it attractive and also what makes margin bind on a quarter of its
 trades. Whether it remains the right instrument at £2,000 is a real question, but not one to answer
 at n=15 live trades.
+
+---
+
+## PHASE 14 — Six sessions in, and the average-win gap persists
+*(24 August - 1 September 2026)*
+
+### The clean forward test so far
+
+| date | trades | wins | net | notes |
+|---|---|---|---|---|
+| 24 Aug | 3 | 1 | −£28.69 | nas cut to −0.51R by the session close |
+| 25 Aug | 3 | 1 | −£12.99 | spx +0.21R at the close |
+| 26 Aug | 3 | 0 | −£36.59 | three stops, all ≈ −1.01R |
+| 27 Aug | 3 | 3 | **+£87.87** | all three closed at the session close; nas +3.96R |
+| 28 Aug | 3 | 0 | −£20.58 | **first sub-0.1% range traded** (spx 0.035%) |
+| 31 Aug | 3 | 0 | −£26.21 | all three flattened at the close, none stopped |
+| 1 Sep | 3 | 0 | −£23.62 | three stops; **second sub-0.1% range** (spx 0.050%) |
+
+**Running: 21 trades, 5 wins (23.8%), −£95.61.**
+
+| metric | live (n=21) | backtest benchmark |
+|---|---|---|
+| win rate | 23.8% | 35-37% |
+| avg win | **+1.37R** | 1.78R (spx) / 2.73R (nas) |
+| avg loss | −0.85R | −0.68 to −0.70R |
+| profit factor | 0.55 | 1.39 / 1.59 |
+
+### Bug 9's fix demonstrated twice
+- **28 Aug:** spx opening range 2.7 points, **0.035% of price**. Traded; the old code would have
+  skipped it.
+- **1 Sep:** spx opening range 3.8 points, **0.050%**. Traded.
+
+Both were also margin-capped (54% and 39% of intended risk), exactly as Phase 13 predicted for spx
+stops below ~6.9 points. Two of two sub-0.1% setups have hit the margin cap.
+
+Before the first of these, five sessions passed with no tight range, reaching the threshold this log
+had committed to. The gate was verified genuinely disabled on 26 August: `min_or_fraction` defaults
+to `0.0`, the check is guarded by `> 0`, no config overrides it. The absence was market conditions.
+
+### The log-spam fix was only half a fix
+`_err()` in `broker.py` compressed Oanda's HTML error pages (192,114 characters each) to one line.
+But the count on 31 August was still **279 lines from 12 real incidents**, because **oandapyV20 logs
+the full failed response at ERROR level before raising** the exception `broker.py` then catches.
+`manager.py` had that logger at `WARNING`, and ERROR passes a WARNING threshold, so the library's
+dump went straight through untouched.
+
+Fixed by silencing it: `logging.getLogger("oandapyV20").setLevel(logging.CRITICAL)`. Since every one
+of those errors is caught and summarised by `_err()`, the library's logging is pure duplication.
+Verified on a reproduction: 28 log lines per incident down to 3, with the `_err` summary, trade
+entries and watchdog alerts all still present.
+
+### Open: the average-win gap
+The one number that has not moved. Live average wins have come in at **1.10R (pre-fix, n=26)**,
+**1.37R (n=12)** and **1.37R (n=21)** against a backtest 1.78-2.73R. Three separate samples, two of
+them after the Bug 9 fix, all showing the same shortfall.
+
+Win rate at 23.8% on 21 trades is a ~14% outcome against a 36% benchmark, so the losing run itself
+is unremarkable and the backtest's own worst streaks were 11 and 13. But the average-win gap is a
+different kind of signal: it is a consistent bias, not a run of bad luck, and the identical
+signature is what led to Bug 9. **If it is still present at 30 trades it should be investigated
+properly rather than attributed to variance again.**
+
+### Also noted, not acted on
+On 1 September all three entries fired at **14:01**, about a minute later than every prior session
+(14:00:0X). The backtest fills at the open of the 09:45 candle, so a minute's delay is a different
+fill price than was validated. Most likely API retries during the outage delayed the poll. Worth
+watching; if it recurs it is a live-vs-backtest gap in its own right.
 
 ---
 

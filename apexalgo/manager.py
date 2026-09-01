@@ -27,7 +27,15 @@ import runner as runner_mod
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s | %(name)s | %(levelname)s | %(message)s")
-logging.getLogger("oandapyV20").setLevel(logging.WARNING)
+# oandapyV20 logs the FULL failed HTTP response at ERROR level before raising,
+# and ERROR passes a WARNING threshold. During an Oanda outage that meant a
+# ~190,000-character HTML error page dumped into journald per request: 31 Aug
+# produced 279 log lines from 12 real incidents, and it made the Bug 8
+# diagnosis considerably harder than it needed to be.
+#
+# broker.py catches every one of these and logs a one-line summary via _err(),
+# so the library's own logging is pure duplication. Silenced at CRITICAL.
+logging.getLogger("oandapyV20").setLevel(logging.CRITICAL)
 log = logging.getLogger("manager")
 
 SCAN_SECONDS = 15

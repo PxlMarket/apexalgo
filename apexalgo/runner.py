@@ -400,10 +400,20 @@ class Runner:
         if self._ny_close_attempted_date == today:
             return
         now_ny = datetime.now(timezone.utc).astimezone(NY_TZ)
+        # A position left open from an EARLIER day should be flattened at the
+        # first opportunity, not held until 15:45 today. On 7 Sep 2026 a close
+        # was cancelled (MARKET_HALTED, US Labor Day) and the position then sat
+        # open through the following morning because this check only fired
+        # after 15:45, by which point or_date had already rolled over.
+        opened = self.open_trade.get("open_time", "")[:10] if self.open_trade else ""
+        stale = bool(opened) and opened < str(today)
+
         # At-or-after, matching the backtest. The old `hour == 15 and minute >= 55`
         # only fired inside a 5-minute window, so a disconnect across it meant the
         # position rode overnight. Anything at/after the cutoff now closes it.
-        if (now_ny.hour * 60 + now_ny.minute) >= (self.ny_close_hour * 60 + self.ny_close_minute):
+        if stale or (now_ny.hour * 60 + now_ny.minute) >= (self.ny_close_hour * 60 + self.ny_close_minute):
+            if stale:
+                self.log.info(f"Position opened {opened} is still open today; flattening now.")
             pos = self.broker.has_open_position()
             if pos is True:
                 self.log.info("NY close, liquidating.")
@@ -412,11 +422,23 @@ class Runner:
                 # that is how trades ended up riding overnight to their stops.
                 if self.broker.close_position():
                     self._ny_close_attempted_date = today
+                    self._close_fail_alerted = 0
                 else:
-                    self.notifier.embed(
-                        "NY CLOSE FAILED",
-                        "Could not flatten at NY close. Position may still be "
-                        "open, will retry. Check the account.", 0xE74C3C)
+                    # Throttle: on a market holiday the close can fail for
+                    # hours (7 Sep 2026, US Labor Day: MARKET_HALTED). Retrying
+                    # every poll is right; alerting every poll is not.
+                    now_ts = time.time()
+                    if now_ts - getattr(self, "_close_fail_alerted", 0) > 1800:
+                        self._close_fail_alerted = now_ts
+                        self.log.error("NY close failed; position still open. Will keep "
+                                       "retrying. If the market is halted (holiday) this "
+                                       "will clear when it reopens.")
+                        self.notifier.embed(
+                            "NY CLOSE FAILED",
+                            "Could not flatten at NY close. Position is still open and "
+                            "will be retried. If today is a market holiday this is "
+                            "expected and will clear at the next open. Check the account.",
+                            0xE74C3C)
             elif pos is False:
                 self._ny_close_attempted_date = today
                 self.log.info("NY close, position already closed.")

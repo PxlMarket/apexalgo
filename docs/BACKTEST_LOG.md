@@ -102,6 +102,24 @@ reproduce its previous output exactly when left at old defaults, so nothing abov
 Since risk is a fraction of equity and no trades are filtered, these percentage returns carry to a
 £2,000 account unchanged. **These are the figures to judge the live forward test against.**
 
+### Exit-type breakdown (9 September 2026) — train+validation, live-matched sizing
+
+Added via `patches/exit_type_patch.py` to make live and backtest exits comparable.
+
+| | n | STOP | TARGET | CLOSE |
+|---|---|---|---|---|
+| `nas_orb` | 465 | 279 (60%) −0.985R | 14 (3.0%) +10.12R | 172 (37%) **+1.841R**, wins +2.319R |
+| `spx_orb` | 459 | 317 (69%) −0.963R | 13 (2.8%) +4.54R | 129 (28%) **+3.713R**, wins +4.204R |
+
+Overall: nas win rate 41.1%, avg win 2.59R, avg loss −1.13R. spx 37.9%, +3.31R, −1.21R.
+
+**The session-close bucket carries the entire edge.** Targets are hit on only ~3% of trades, so a
+live sample of 38 with zero targets is unremarkable.
+
+Live at n=38 for comparison: 55% stop / 45% close / 0% target, stop exits −1.02R, average loss
+−0.90R, **session-close wins +1.26R from 11 samples**. Exit mix, stops and losses all match; the
+gap is entirely the size of session-close wins.
+
 ### Live comparison, clean count (1 September 2026, n=21)
 
 | metric | live (n=21) | backtest |

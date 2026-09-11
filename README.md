@@ -118,53 +118,37 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
-**Live now (1 September 2026): 21 trades, 5 wins (23.8%), −£95.61, PF 0.55**, counted from a clean
-boundary set on 23 August, against a benchmark of PF 1.59 (NAS) / 1.39 (SPX). Daily swings are large
-because the three instruments are highly correlated at the US open: 27 August produced three wins,
-26 and 31 August and 1 September three losses each.
+**Live now (9 September 2026): 38 trades, 11 wins (28.9%), −£129.24, PF 0.56**, counted from a
+clean boundary set on 23 August, against a benchmark of PF 1.59 (NAS) / 1.39 (SPX).
 
-The losing run itself is unremarkable — 5 or fewer wins in 21 has a ~14% probability at a 36% win
-rate, and the backtest's own worst streaks were 11 and 13 trades. What is worth watching is the
-**average win: 1.37R live against 1.78-2.73R in the backtest**. That gap has now shown up in three
-separate samples, two of them after the Bug 9 fix. A losing streak is variance; a consistent
-shortfall in win size is a bias, and the same signature is what led to Bug 9. If it persists at 30
-trades it gets investigated rather than explained away. This is the fourth restart and the first where the backtest and the live system share the
-same sizing, exits, entry filter and risk basis. The earlier trades are archived — along with
-transaction dumps taken straight from the broker — rather than deleted.
+The win rate is within variance: 11 or fewer wins in 38 at a 36% rate is a 23% outcome, and the
+longest live losing streak is 9 against a backtest worst of 11-13.
 
-The Bug 9 fix was **demonstrated on 28 August**, seven sessions later: an SPX opening range of
-2.7 points (0.035% of price) traded, where the old code would have skipped it. It lost £33.30, which
-proves the mechanism works and nothing at all about whether such trades are profitable.
+### The one real discrepancy, and what it turned out to be
 
-**A fifth live-vs-backtest divergence surfaced on the same trade**, and this one is a modelling gap
-rather than a code fault. The runner logged `Margin cap: 10.19 -> 3.92`: the risk-based size needed
-about £2,628 of margin on a £2,026 account, so it was physically impossible and the margin gate
-correctly reduced it. But **the backtest has no margin model at all**, so it assumes full size is
-always available.
+Across four samples the live **win/loss ratio** came in around 1.4-1.6x against a backtest 2.6-3.9x.
+A losing streak is variance; a ratio stuck at half its expected value four times running is a bias.
+This project committed in writing to investigating that at 30 trades rather than explaining it away
+again, and at 38 trades it was done.
 
-Giving the backtest a margin model (train+validation only — the holdout was not re-opened) shows the
-cost:
+An `exit_type` column was added to the backtest so the two sides could be compared properly:
 
-| | `nas_orb` | `spx_orb` |
-|---|---|---|
-| profit factor | 1.83 → **1.59** | 1.51 → **1.39** |
-| total P&L | −44% | −44% |
-| trades margin-capped | 48 (10%) | **116 (25%)** |
+| | live (n=38) | backtest | verdict |
+|---|---|---|---|
+| exit mix (stop/close/target) | 55 / 45 / 0 | 60/37/3 and 69/28/3 | matches |
+| stop exits | −1.02R | −0.985R / −0.963R | matches |
+| average loss | −0.90R | −1.13R / −1.21R | live is better |
+| session-close wins | **+1.26R** (n=11) | **+2.32R / +4.20R** | half |
 
-Both still clear the survivor bar, so the edge holds at £2,000. But a quarter of SPX trades are
-capped, total profit falls 44% while profit factor falls only 8-13%, and drawdown *improves* — the
-same trap as the Bug 9 filter, where constraining the highest-leverage trades looks safer and earns
-less. The benchmark live is judged against is now **NAS 1.59 / SPX 1.39**, not 1.70 / 1.40.
+So the exit mix isn't the cause, the stops aren't, and the losses aren't. The entire gap sits in the
+size of session-close wins, which is precisely where this strategy's edge lives: the backtest's
+session-close bucket carries the whole result.
 
-**So all 26 trades measured a filtered version of the strategy, and the count restarts again.** That
-is the third restart, each one for a cause established from evidence rather than a guess. It is also
-the fourth live-vs-backtest mismatch found (see `APEXALGO_PROJECT_LOG.md`, Bugs 6, 7, 8 and 9), all
-four discovered the same way: comparing what the broker and the backtest actually do against what
-the bot believed.
-
-None of the per-strategy results are selectable on yet. SPX shows the best figures, but a single
-trade is 69% of its gross profit — the concentration gate in this project's own research code
-(`max_top1_share` 0.25, `min_winners` 30) rejects that outright.
+Whether 11 samples can even see a mean of 2.32R is the open question. Under a heavy-tailed model an
+observed 1.26R from 11 draws is a ~4% outcome against NAS and ~0.1% against SPX: marginal, not
+dismissible. The next step is to compare against the **actual** distribution of backtest close-win
+sizes rather than a modelled one. **Nothing has been changed in the meantime — no parameter, no
+target.**
 
 ### Account size, and why the sizing was wrong
 

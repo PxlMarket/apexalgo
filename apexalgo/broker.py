@@ -327,6 +327,36 @@ class OandaBroker:
             r = positions.PositionClose(
                 self.account_id, instrument=self.instrument, data=data)
             self._api.request(r)
+
+            # DO NOT trust a 2xx here. Oanda accepts a closeout and can then
+            # cancel it without raising: on 7 Sep 2026 (US Labor Day) the
+            # response came back clean while transaction 152 was
+            # ORDER_CANCEL / MARKET_HALTED. The old code logged "Position
+            # closed" and returned True with the position still open, which
+            # then rode overnight to its stop. Same failure family as Bug 6:
+            # believing the API instead of checking the outcome.
+            resp = r.response or {}
+            rejects = []
+            for side in ("long", "short"):
+                rt = resp.get(f"{side}OrderRejectTransaction")
+                if rt:
+                    rejects.append(f"{side}:{rt.get('rejectReason', 'REJECTED')}")
+                ct = resp.get(f"{side}OrderCancelTransaction")
+                if ct:
+                    rejects.append(f"{side}:{ct.get('reason', 'CANCELLED')}")
+            if rejects:
+                self.log.error(f"CLOSE REJECTED BY BROKER ({', '.join(rejects)}); "
+                               "position is still open.")
+                return False
+
+            # Belt and braces: ask the broker what it actually holds now. This
+            # catches any rejection shape not covered above.
+            still = self.has_open_position()
+            if still is True:
+                self.log.error("CLOSE DID NOT TAKE EFFECT: broker still reports an "
+                               "open position for this instrument.")
+                return False
+
             self.log.info(f"Position closed ({', '.join(sorted(data))}).")
             return True
         except Exception as e:

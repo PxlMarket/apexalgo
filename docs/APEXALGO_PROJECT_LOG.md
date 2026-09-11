@@ -375,14 +375,22 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 1 September 2026)
+## WHERE THINGS STAND (as of 9 September 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
-- **Forward test at 21 trades, 5 wins (23.8%), −£95.61, PF 0.55** since the 23 August boundary.
+- **Forward test at 38 trades, 11 wins (28.9%), −£129.24, PF 0.56** since the 23 August boundary.
+  Win rate is within variance (11 or fewer wins in 38 at a 36% rate is a 23% outcome) and the
+  longest live losing streak is 9 against a backtest worst of 11-13.
+- **The win-size investigation is done bar one step (Phase 15).** Exit mix, stop behaviour and
+  average loss all match the backtest. The entire gap is session-close wins: +1.26R live (n=11)
+  against +2.32R / +4.20R backtest. Next step is the actual distribution of backtest close-win R
+  multiples, not a modelled one.
+- **Bug 10 fixed and confirmed:** a close that reported success without closing (MARKET_HALTED on a
+  US holiday).
   Six straight losses across 31 Aug and 1 Sep; 16 of the last 18 trades are losers. At n=21 that is
   roughly a 14% outcome against the benchmark, so not yet evidence of anything — but see the
   average-win gap in Phase 14, which is a bias rather than a streak.
@@ -1175,6 +1183,91 @@ On 1 September all three entries fired at **14:01**, about a minute later than e
 (14:00:0X). The backtest fills at the open of the 09:45 candle, so a minute's delay is a different
 fill price than was validated. Most likely API retries during the outage delayed the poll. Worth
 watching; if it recurs it is a live-vs-backtest gap in its own right.
+
+---
+
+## PHASE 15 — Bug 10, and the win-size investigation
+*(2-9 September 2026)*
+
+### Bug 10 — a close that reported success and didn't close
+On **7 September 2026 (US Labor Day)** the market was shut at 19:45 UTC. Oanda accepted the
+session-close order and then cancelled it. No exception was raised, so `close_position` logged
+`Position closed (shortUnits)` and returned True with both positions still open.
+
+The broker's own record is unambiguous:
+```
+151  2026-09-07T19:45:08  MARKET_ORDER   POSITION_CLOSEOUT
+152  2026-09-07T19:45:08  ORDER_CANCEL   MARKET_HALTED
+```
+SPX's position then ran to its stop at 01:38 the following morning. Dow's was still open the next
+day and had to be flattened by hand.
+
+**Same failure family as Bug 6: believing the API instead of checking the outcome.**
+
+**Fix (deployed 8 Sep):**
+- `broker.py` now inspects the close response for `*OrderRejectTransaction` and
+  `*OrderCancelTransaction`, then **re-queries the broker** to confirm the position is genuinely
+  gone before reporting success.
+- `runner.py` flattens a position left open from an **earlier day** at the first opportunity rather
+  than waiting until 15:45. That gap is why Dow sat open overnight: once the date rolled over, the
+  close check would not fire again until the following afternoon.
+- The failure alert is throttled to once per 30 minutes, since on a market holiday the close can
+  legitimately fail for hours.
+
+Verified against the exact 7 September response shape (created, then `MARKET_HALTED` cancel):
+returns False where it used to return True. Confirmed working in the normal case on 9 September.
+
+**Underneath this: the backtest does not model market holidays at all.** Thanksgiving, Christmas
+and July 4th will all do the same thing. The fix handles it correctly, but holiday behaviour is a
+live-vs-backtest difference that has never been measured.
+
+Cost of the bug, honestly: Dow's stuck trade closed **+£12.18**. The market moved our way overnight.
+It happened to pay, and that is worth recording precisely because the instinct is to assume a bug
+cost money.
+
+### The win-size investigation (the n=30 commitment, finally done)
+Phase 14 committed to investigating the average-win gap at n=30 rather than attributing it to
+variance a fourth time. At n=38 it was done, by adding an `exit_type` column to the backtest so the
+two sides could be compared properly (`patches/exit_type_patch.py`).
+
+**Backtest, train+validation, live-matched sizing:**
+
+| | n | STOP | TARGET | CLOSE |
+|---|---|---|---|---|
+| `nas_orb` | 465 | 279 (60%) avg −0.985R | 14 (3.0%) avg 10.12R | 172 (37%) avg **+1.841R**, wins **+2.319R** |
+| `spx_orb` | 459 | 317 (69%) avg −0.963R | 13 (2.8%) avg 4.54R | 129 (28%) avg **+3.713R**, wins **+4.204R** |
+
+**Live (n=38):** 21 stop (55%) / 17 close (45%) / 0 target.
+
+| | live | backtest | verdict |
+|---|---|---|---|
+| exit mix | 55 / 45 / 0 | 60/37/3 and 69/28/3 | **matches** |
+| stop exits | −1.02R | −0.985R / −0.963R | **matches** |
+| avg loss overall | −0.90R | −1.13R / −1.21R | live is **better** |
+| session-close wins | **+1.26R** (n=11) | +2.319R / +4.204R | **HALF** |
+
+**The exit mix is not the cause. Stops are not the cause. Losses are not the cause.** The entire
+gap is in the size of session-close wins, which is exactly where this strategy's edge lives: the
+backtest's CLOSE bucket averages +1.84R and +3.71R, and carries the whole result.
+
+Zero targets in 38 live trades is unremarkable: the backtest only reaches target on ~3% of trades,
+so roughly one would be expected in 38.
+
+**Is 11 samples enough to see a mean of 2.32R?** Modelling close-wins as exponential (a heavy right
+tail, which is the shape a small sample will systematically understate), an observed mean of 1.26R
+from 11 draws sits at about **4% against nas and 0.1% against spx**. Marginal, not dismissible.
+
+**Status: one step short of a conclusion, and deliberately stopping there.** The exponential is an
+assumption, not the data. The decisive test is to pull the actual distribution of backtest close-win
+R multiples — median, quartiles, and how much of the mean comes from the top few trades — and
+compare the live 11 against it directly rather than against a modelled tail.
+
+- If the mean is carried by a handful of 10R+ outliers, 11 trades genuinely cannot see it and the
+  right action is to keep running.
+- If there is a fat middle and the live 11 sit below it, that is a real divergence to chase into
+  fills, entry timing and spread.
+
+**Nothing was changed.** No parameter touched, no target adjusted. Diagnosis only.
 
 ---
 

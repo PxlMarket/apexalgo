@@ -75,6 +75,12 @@ predating survivor selection. Corrected, train+validation, live-matched sizing:
 | `nas_orb` | 416 | 35.6% | **1.202** | 19.6% | 41.0% | 11 | 4/6 | PF FAIL, DD PASS, WF PASS |
 | `spx_orb` | 399 | 27.8% | **0.822** | 44.9% | 79.2% | 18 | 2/6 | all FAIL |
 
+**`spx_orb` and `dow_orb` were stopped on 12 September 2026.** Only `nas_orb` (`-006`) is live.
+Final figures: spx 14 trades / 4 wins / −£88.45 / PF 0.460 / avg win +1.006R; dow 14 / 5 / −£13.39 /
+PF 0.580 / avg win +0.876R. Zero targets in 28 trades, which is what the corrected engine predicts.
+Archived with the broker's transaction dumps under
+`/root/apexalgo/archive/2026-09-12-post-engine-v3/` (VPS only, the config backups carry the token).
+
 Bar is PF >= 1.25, max DD <= 25%, WF >= 4/6.
 
 `spx_orb` is dead (dropping its top 3 wins gives PF 0.720). `nas_orb` is marginal, not dead: it
@@ -179,9 +185,9 @@ impossible against a 5R target). Void, not failed. Do not project from them.
 - **Oanda:** practice, GBP, **V20 SPREAD BETTING** accounts (0.01-unit sizing; the CFD accounts only
   did whole units, which is why the strategies were untradeable at £2,000 — see Bug/Phase history).
   Margin rate 1/30 (3.33%).
-  - `-006` nas-orb NAS100_USD 0.75% risk
-  - `-007` spx-orb SPX500_USD 1.00%
-  - `-008` dow-orb US30_USD 0.25% (low confidence)
+  - `-006` nas-orb NAS100_USD 0.75% risk: **the only one running**
+  - `-007` spx-orb SPX500_USD 1.00%: stopped 12 Sep 2026, `"enabled": false`
+  - `-008` dow-orb US30_USD 0.25%: stopped 12 Sep 2026, validation void
   - Each funded £2,000. `-001` to `-005` are retired CFD accounts.
   - **Regenerate the API token AFTER creating any sub-account** — a token issued earlier returns 403
     for it.

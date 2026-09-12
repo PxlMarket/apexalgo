@@ -390,6 +390,16 @@ part of the sample is not the validated strategy:
   **Survivors: 0 from 80 tested.**
 - **Every profit factor published in these docs before 12 September 2026 was produced by a
   defective engine.** They are marked superseded in place rather than deleted.
+- **`spx_orb` and `dow_orb` were STOPPED on 12 September 2026** (`"enabled": false`). spx fails all
+  three criteria; dow is not failed but unvalidated, having never run on engine v3. Final figures:
+  spx 14 trades / 4 wins / −£88.45 / PF 0.460; dow 14 / 5 / −£13.39 / PF 0.580. Neither hit a single
+  target in 28 trades, which is what the corrected engine predicts. Both archived with the broker's
+  own transaction dumps (165 and 185 transactions) under
+  `/root/apexalgo/archive/2026-09-12-post-engine-v3/`.
+- **`nas_orb` is left running** as the only evidence source not contaminated by an engine that has
+  been rewritten twice. Its clean count is unbroken: no state, log or baseline was touched.
+- **The 11 Sep `Insufficient authorization` errors are CLOSED as outage noise.** Both `-007` and
+  `-008` dumped their full transaction history with no 403, so it was not a token-scope problem.
 - **Forward test at 38 trades, 11 wins (28.9%), −£129.24, PF 0.56** since the 23 August boundary.
   This no longer needs explaining as variance or as a bug: it is what a strategy that does not clear
   the bar on a correct engine does.

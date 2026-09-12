@@ -27,13 +27,17 @@ records and this repo's git history.
 The only structure that has ever looked like an edge is the New York cash-open Opening Range
 Breakout. Three strategies run live, forward-testing on separate sub-accounts:
 
-- NAS100 ORB (0.75% risk)
-- SPX500 ORB (1% risk)
-- US30 / Dow ORB (0.25% risk, 5R target)
+- **NAS100 ORB** (0.75% risk): running
+- ~~SPX500 ORB~~ (1% risk): **stopped 12 September 2026**, fails the survivor bar on the corrected
+  engine (PF 0.822, 44.9% DD, 2/6 walk-forward)
+- ~~US30 / Dow ORB~~ (0.25% risk, 5R target): **stopped 12 September 2026**, validation void, never
+  run on the corrected engine
 
 **These were selected as 3 survivors from 80 tested. On 11-12 September 2026 four defects were found
 in the backtest engine, all of them predating that selection, and on the corrected engine none of
-the three clears this project's own bar.** See "Status" below and
+the three clears this project's own bar.** Two were stopped the same day. NAS is left running
+because it is marginal rather than dead, and because it is the only evidence source not contaminated
+by an engine that has now been rewritten twice. See "Status" below and
 `docs/BACKTEST_LOG.md` for the full record. `docs/SYSTEM_OVERVIEW.md` covers how the live system
 works.
 
@@ -123,8 +127,19 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
-**Live now: 38 trades, 11 wins (28.9%), −£129.24, PF 0.56**, counted from a clean boundary set on
-23 August. Against the corrected benchmark (PF 1.202 NAS / 0.822 SPX) this is no longer a puzzle to
+**Final figures at the shutdown (12 September 2026), read off the trade logs:**
+
+| | trades | wins | net | PF | avg win | avg loss | exits (stop/close/target) |
+|---|---|---|---|---|---|---|---|
+| `spx_orb` | 14 | 4 (28.6%) | −£88.45 | 0.460 | +1.006R | −1.006R | 9 / 5 / 0 |
+| `dow_orb` | 14 | 5 (35.7%) | −£13.39 | 0.580 | +0.876R | −0.816R | 5 / 9 / 0 |
+
+Both archived with the broker's own transaction dumps alongside the local logs. Zero targets in 28
+trades is exactly what the corrected engine predicts (targets fire on 1.3-1.9% of trades, so about
+half of one would be expected).
+
+**Live to 9 September, all three strategies: 38 trades, 11 wins (28.9%), −£129.24, PF 0.56**,
+counted from a clean boundary set on 23 August. Against the corrected benchmark (PF 1.202 NAS / 0.822 SPX) this is no longer a puzzle to
 explain away; it is roughly what strategies that fail the bar produce. The benchmark of PF 1.59 /
 1.39 quoted in earlier versions of this file was defective-engine output.
 

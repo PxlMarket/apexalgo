@@ -112,8 +112,15 @@ Spread bet accounts allow 0.01-unit sizing, which the CFD accounts do not.
 
 - `-006`: NAS100 ORB, 0.75% risk
 - `-007`: SPX500 ORB, 1% risk
-- `-008`: US30 (Dow) ORB, 0.25% risk, 5R target (forward-testing; its validation is void as of
-  12 September 2026, see Known limitations)
+- `-008`: US30 (Dow) ORB, 0.25% risk, 5R target. **STOPPED 12 September 2026**
+  (`"enabled": false`), validation void, never run on the corrected engine
+
+Only `-006` (NAS) is running as of 12 September 2026. `-007` and `-008` were stopped by setting
+`"enabled": false` in their configs; the manager picks that up within ~15 seconds with no restart.
+Configs were backed up first and nothing in `data/` was touched, so NAS's clean count is unbroken.
+Final logs, state, status, config backups and the broker's own transaction dumps are archived under
+`/root/apexalgo/archive/2026-09-12-post-engine-v3/` (VPS only, never committed: the config backups
+contain the API token).
 
 Retired: `-001` (main, kept empty as a "graduation" account), `-002`/`-003`/`-004` (the CFD
 accounts used for the July forward test), `-005` (spare).

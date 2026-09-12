@@ -24,15 +24,18 @@ records and this repo's git history.
 
 ## Current live strategies
 
-The only edge that survived testing is the New York cash-open Opening Range Breakout. Three
-strategies run live, forward-testing on separate sub-accounts:
+The only structure that has ever looked like an edge is the New York cash-open Opening Range
+Breakout. Three strategies run live, forward-testing on separate sub-accounts:
 
 - NAS100 ORB (0.75% risk)
 - SPX500 ORB (1% risk)
-- US30 / Dow ORB (0.25% risk, 5R target) — low confidence, forward-testing only
+- US30 / Dow ORB (0.25% risk, 5R target)
 
-Out of 80 strategies tested across eight batches, these are the three survivors. See
-`BACKTEST_LOG.md` for the full record and `SYSTEM_OVERVIEW.md` for how the live system works.
+**These were selected as 3 survivors from 80 tested. On 11-12 September 2026 four defects were found
+in the backtest engine, all of them predating that selection, and on the corrected engine none of
+the three clears this project's own bar.** See "Status" below and
+`docs/BACKTEST_LOG.md` for the full record. `docs/SYSTEM_OVERVIEW.md` covers how the live system
+works.
 
 ## Repo layout
 
@@ -66,7 +69,9 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. Strategy search complete (80 tested, 3 survivors). The live
+Live and forward-testing on demo. Strategy search complete: 80 tested, 3 selected as survivors,
+**0 surviving once the backtest engine was corrected in September 2026** (see "The engine was wrong"
+below). The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
 HTTPS on its own domain with the raw port closed, plus a read-only wallpaper view and drawdown
 reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`). Runners have request
@@ -118,11 +123,13 @@ SPX at 1.13 would fail this project's own 1.25 survivor bar. Worth noting the fi
 rate and cut drawdown while destroying profitability — a clean illustration of why win rate means
 nothing without profit factor.
 
-**Live now (9 September 2026): 38 trades, 11 wins (28.9%), −£129.24, PF 0.56**, counted from a
-clean boundary set on 23 August, against a benchmark of PF 1.59 (NAS) / 1.39 (SPX).
+**Live now: 38 trades, 11 wins (28.9%), −£129.24, PF 0.56**, counted from a clean boundary set on
+23 August. Against the corrected benchmark (PF 1.202 NAS / 0.822 SPX) this is no longer a puzzle to
+explain away; it is roughly what strategies that fail the bar produce. The benchmark of PF 1.59 /
+1.39 quoted in earlier versions of this file was defective-engine output.
 
-The win rate is within variance: 11 or fewer wins in 38 at a 36% rate is a 23% outcome, and the
-longest live losing streak is 9 against a backtest worst of 11-13.
+The win rate itself is within variance: 11 or fewer wins in 38 at a 36% rate is a 23% outcome, and
+the longest live losing streak is 9 against a backtest worst of 11-13.
 
 ### The one real discrepancy, and what it turned out to be
 
@@ -144,11 +151,65 @@ So the exit mix isn't the cause, the stops aren't, and the losses aren't. The en
 size of session-close wins, which is precisely where this strategy's edge lives: the backtest's
 session-close bucket carries the whole result.
 
-Whether 11 samples can even see a mean of 2.32R is the open question. Under a heavy-tailed model an
-observed 1.26R from 11 draws is a ~4% outcome against NAS and ~0.1% against SPX: marginal, not
-dismissible. The next step is to compare against the **actual** distribution of backtest close-win
-sizes rather than a modelled one. **Nothing has been changed in the meantime — no parameter, no
-target.**
+Whether 11 samples could even see a mean of 2.32R was the open question, and answering it broke the
+premise. See below.
+
+### The engine was wrong (11-12 September 2026)
+
+Measuring the **actual** distribution of backtest close-win sizes, instead of modelling it, gave a
+different answer to the one the question assumed:
+
+| | close-win mean | close-win median | top 10% share of total R |
+|---|---|---|---|
+| `nas_orb` | 1.749R | **1.206R** | 31.0% |
+| `spx_orb` | 1.859R | **1.453R** | 31.8% |
+
+Live's +1.26R is the backtest **median**. Both distributions are right-skewed, so their means sit in
+the tail, and four consecutive small samples of such a population look exactly like a structural
+ratio without being one. Those four samples also overlapped in time and partly in trades, so they
+were never four independent confirmations. **There was no live-side win-size deficit.**
+
+Then the tail turned out to be partly manufactured. The largest pre-correction SPX close-win printed
+138R against a 10R target, on a long whose stop sat 0.3 points *above* its own fill. Four defects,
+all in the backtest engine, all predating survivor selection:
+
+- **The entry bar was never checked against the stop.** A fill landing past its own stop survived a
+  full bar. 93 NAS / 120 SPX trades.
+- **Fills on the wrong side of their own stop were traded.** The live strategy file refuses those
+  days outright and Oanda rejects the order, so live can never open them. The backtest opened 49 on
+  NAS and ~60 on SPX, and they were the most profitable group in the dataset: **+£7,001 and +£6,242
+  against total nets of £14,766 and £11,161. Roughly half of each strategy's backtested profit came
+  from trades that cannot exist.**
+- **The WIN/LOSS label came from which code branch fired, not from the P&L.** 40 of the 49 removed
+  NAS trades were labelled LOSS while showing a profit.
+- **The take-profit was anchored to a price 15 minutes before the fill**, while position sizing and R
+  multiples used the fill. A configured 10R target was landing anywhere from 0.072R to 63.2R. This
+  one ran the *opposite* way and had been suppressing results.
+
+Corrected, on train+validation at live-matched sizing:
+
+| | trades | win rate | PF | max DD | WF | verdict (bar: PF ≥ 1.25, DD ≤ 25%, WF ≥ 4/6) |
+|---|---|---|---|---|---|---|
+| `nas_orb` | 416 | 35.6% | **1.202** | 19.6% | 4/6 | fails PF by 0.048, passes DD and WF |
+| `spx_orb` | 399 | 27.8% | **0.822** | 44.9% | 2/6 | fails all three |
+
+`dow_orb` has never been run on the corrected engine, and its original figures came from a metrics
+function whose R multiples never reconciled, so they are void rather than failed.
+
+**Survivors: 0 from 80 tested.** `spx_orb` is dead. `nas_orb` is marginal rather than dead, but its
+19.6% drawdown is partly sequence luck: the bootstrap 95th percentile is 41.0%, which is not
+something to sit through on a £2,000 account.
+
+The cost of this is that there is no clean in-sample data left: the holdout has been looked at twice
+(once on the defective engine, once on the partly-corrected one) and train+validation has now driven
+three engine revisions. **Nothing was changed to make a number look better.** No parameter touched,
+no target adjusted, no risk raised. `target_r` 5 gives PF 1.06 and no target gives 1.10 against 10's
+1.202, so re-picking 10 on this data would be exactly the overfitting the protocol exists to prevent.
+
+The patches, with their test harnesses and what was deliberately *not* done, are in `patches/`. The
+dated account of getting it wrong along the way, including three magnitude predictions that missed
+and one bug reported that did not exist, is in `docs/DEVELOPMENT_LOG.md` and
+`docs/APEXALGO_PROJECT_LOG.md` (Phase 16).
 
 ### Account size, and why the sizing was wrong
 
@@ -169,8 +230,9 @@ being small.
 
 The engine was patched to size off running equity with a configurable minimum (verified to
 reproduce prior results exactly when left at its old defaults), and the holdout re-run once at live
-settings. Both strategies still clear the survivor bar. The notable change is NAS's profit factor
-falling from 2.25 to 1.70 — not scaling, but compounding: sizing off running equity means position
+settings. Both strategies still cleared the survivor bar *at the time* (superseded: see "The engine
+was wrong" above). The notable change was NAS's profit factor falling from 2.25 to 1.70, not
+scaling, but compounding: sizing off running equity means position
 size grows after a winning run, so where losses land in the sequence now matters. Flat-£200 sizing
 had been hiding that sequence risk.
 
@@ -193,5 +255,6 @@ surfaced only from an unrelated question about why Dow had never taken a trade.
 Separately, Dow has taken no trades at all, and that is not a bug: at 0.25% risk on a £10,000
 account the under-1-unit gate correctly refuses every trade, because US30's opening range is
 routinely far wider than the ~31-point stop that would let a single unit fit the risk budget. The
-honest conclusion is that this survivor may not be sizeable on a retail-sized account.
+honest conclusion is that this survivor may not be sizeable on a retail-sized account. Its
+validation is in any case void as of September 2026.
 

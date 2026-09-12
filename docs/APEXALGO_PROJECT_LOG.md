@@ -375,20 +375,33 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 9 September 2026)
+## WHERE THINGS STAND (as of 12 September 2026)
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
 - **The NY-close fix is confirmed working live** (3 August: `Position closed (longUnits)`, trade
   flattened at the session close for +£63.98). The system is now executing the exit the strategy
   was validated with, which it was not doing before.
+- **THE HEADLINE (Phase 16): the validated edge does not survive a corrected engine.** Four defects
+  were found in `simulate` on 11-12 September, all predating survivor selection. Corrected,
+  train+validation, live-matched sizing: `nas_orb` PF **1.202**, 19.6% DD, 4/6 WF, which fails the
+  1.25 PF bar by 0.048 and passes the other two. `spx_orb` PF **0.822**, 44.9% DD, 2/6 WF, which
+  fails all three. `dow_orb` has never been run on this engine and its old figures are void.
+  **Survivors: 0 from 80 tested.**
+- **Every profit factor published in these docs before 12 September 2026 was produced by a
+  defective engine.** They are marked superseded in place rather than deleted.
 - **Forward test at 38 trades, 11 wins (28.9%), −£129.24, PF 0.56** since the 23 August boundary.
-  Win rate is within variance (11 or fewer wins in 38 at a 36% rate is a 23% outcome) and the
-  longest live losing streak is 9 against a backtest worst of 11-13.
-- **The win-size investigation is done bar one step (Phase 15).** Exit mix, stop behaviour and
-  average loss all match the backtest. The entire gap is session-close wins: +1.26R live (n=11)
-  against +2.32R / +4.20R backtest. Next step is the actual distribution of backtest close-win R
-  multiples, not a modelled one.
+  This no longer needs explaining as variance or as a bug: it is what a strategy that does not clear
+  the bar on a correct engine does.
+- **The win-size investigation is CLOSED, and the answer was not a bias (Phase 16).** The backtest's
+  session-close win distribution is right-skewed: nas median 1.206R, spx median 1.453R, with the top
+  10% of close-wins carrying ~31% of all close-win R. Live's +1.26R from 11 samples sits on the
+  median. Four small samples of a tail-driven population look exactly like a structural ratio
+  without being one, and those four overlapped in time anyway. Use the MEDIAN when comparing small
+  live samples.
+- **The holdout is spent.** Two looks, one on the defective engine and one on the partly-corrected
+  one. Train+validation has driven three engine revisions. There is no clean in-sample data left to
+  make a decision with, and that is the real cost of this phase.
 - **Bug 10 fixed and confirmed:** a close that reported success without closing (MARKET_HALTED on a
   US holiday).
   Six straight losses across 31 Aug and 1 Sep; 16 of the last 18 trades are losers. At n=21 that is
@@ -402,7 +415,8 @@ part of the sample is not the validated strategy:
   have skipped it (Phase 12).
 - **Benchmark corrected (Phase 13): NAS PF 1.59, SPX PF 1.39**, down from 1.70/1.40, after giving
   the backtest the margin model it never had. The old figures assumed margin a £2,000 account does
-  not have.
+  not have. **SUPERSEDED by Phase 16: 1.59 / 1.39 were also defective-engine output. The corrected
+  benchmark is NAS 1.202 / SPX 0.822.**
 - **Forward test restarted on a clean boundary (23 August).**
   This is the fourth attempt and the first where backtest and live share the same sizing, the same
   exits, the same entry filter and the same risk basis. Baselines were moved to actual balances so
@@ -427,13 +441,15 @@ part of the sample is not the validated strategy:
 - **Account size is the binding constraint** (Phase 9): at the £1,500-2,000 live balance
   previously planned, NAS would essentially never trade and SPX only on its tightest days.
   This must be resolved before real money.
-- **Live benchmark** — superseded by Phase 13, which corrects PF to **1.59 (NAS) / 1.39 (SPX)**
-  after modelling margin. The Phase 10 figures below assumed margin a £2,000 account does not have:
+- **Live benchmark:** superseded by Phase 13 (PF 1.59 / 1.39), and that in turn superseded by
+  Phase 16 (**PF 1.202 / 0.822**, corrected engine). Both older figures are defective-engine output.
+  Historical chain kept deliberately. The Phase 10 figures below assumed margin a £2,000 account does not have:
   NAS 36.8% win rate, PF 1.70,
   max DD 11.3%, avg win £268 / avg loss £92, worst streak 13. SPX 35.1%, PF 1.40, max DD 17.0%,
   avg win £242 / avg loss £93, worst streak 11. Expect roughly 1 win in 3, and do not treat a losing
   run shorter than ~11 as evidence of a problem.
-- The edge remains unproven in either direction. One win proves the plumbing, not the strategy.
+- The edge is no longer merely unproven: on a correct engine it does not clear this project's own
+  pre-registered bar. The infrastructure works. That was never the question.
 
 ---
 
@@ -1101,7 +1117,8 @@ Three things worth drawing out:
 
 ### Consequence: the benchmark was overstated
 The figures live was being judged against (NAS PF 1.70, SPX 1.40) assumed margin that a £2,000
-account does not have. **The realistic benchmark is NAS 1.59 / SPX 1.39.** A modest correction, but
+account does not have. **The realistic benchmark is NAS 1.59 / SPX 1.39.** *(Superseded by Phase 16:
+1.59 / 1.39 were themselves defective-engine output. Corrected: NAS 1.202 / SPX 0.822.)* A modest correction, but
 it is the difference between a fair comparison and a flattering one.
 
 ### What was deliberately NOT done
@@ -1271,17 +1288,186 @@ compare the live 11 against it directly rather than against a modelled tail.
 
 ---
 
+## PHASE 16 — The engine was wrong, and it had been wrong since survivor selection
+*(11-12 September 2026)*
+
+**What I set out to do:** finish the win-size investigation from Phase 15. The live win/loss ratio
+had come in at 1.48x / 1.56x / 1.42x / 1.42x across four samples against a backtest 2.6-3.9x, and
+the project had committed in writing to investigating at n=30 rather than calling it variance a
+fourth time.
+
+### Step 1 — measure the distribution instead of assuming it
+
+Phase 15 stopped one step short on purpose: the 4% / 0.1% probabilities it quoted came from an
+exponential model, not from the data. Pulling the real distribution took ten minutes and changed
+the question entirely.
+
+| | close-win mean | close-win median | top 10% share of R | mean excl. top 10% |
+|---|---|---|---|---|
+| `nas_orb` | 1.749R | **1.206R** | 31.0% | 1.340R |
+| `spx_orb` | 1.859R | **1.453R** | 31.8% | 1.416R |
+
+(Pre-correction the means were 2.32R and 4.20R, with spx's top single trade alone carrying 28.5% of
+all close-win R.)
+
+Live's session-close wins averaged **1.26R**, which is the backtest **median**. Both distributions
+are right-skewed, so their means sit in the tail. **There was never a live-side win-size deficit.**
+Comparing an 11-trade mean against a population mean that lives in the tail is what produced four
+consecutive false readings, and those four samples overlapped in time and partly in trades, so they
+were never four independent confirmations.
+
+**Rule out of this: measure the shape before diagnosing the mean.**
+
+### Step 2 — the tail was partly manufactured
+
+The largest pre-correction spx close-win printed **138R against a 10R target**, on a long whose stop
+sat 0.3 points *above* its own fill. That is arithmetically impossible unless the engine is broken.
+It was.
+
+### Bug 11 — three defects in `simulate`, all predating survivor selection
+
+**11a, the entry bar was never tested against the stop.** `pos` is created at the bottom of the
+loop body for bar *i*, while the exit block `if pos:` only runs from bar *i+1*. The high/low of the
+bar a trade actually filled on was never checked, so a fill landing past its own stop survived a
+full bar. 93 nas and 120 spx trades affected.
+
+**11b, fills on the wrong side of their own stop were traded.** Entry is the next bar's open; when
+price reverses between signal and fill, that open can sit past the range edge the stop is on, giving
+a LONG whose stop is ABOVE its fill. `apexalgo/strategies/orb.py` lines 90-99 refuse the day
+outright (`bad geometry (long rpu<=0)`) and Oanda rejects an order whose stop-loss is on the wrong
+side, so **live can never open these.** The old backtest ran the same geometry check
+(`if sl >= entry`) but against the 09:45 bar's OPEN rather than the fill, which is precisely how
+they got through. The backtest opened 49 on nas and 60-64 on spx, and they were **the most
+profitable cohort in the dataset: +£7,001 and +£6,242 against total nets of £14,766 and £11,161.
+Roughly half of each strategy's entire backtested profit came from trades that cannot exist.**
+
+**11c, `result` came from which branch fired, not from the P&L.** The `if hit_sl` branch hardcoded
+`result="LOSS"`, so 40 of the 49 removed nas trades carried a LOSS label alongside a positive
+`pnl_gbp`. Metrics grouping on `result` were wrong; PF calculations reading `pnl_gbp` were not.
+
+Fixed in `patches/entry_bar_stop_patch.py`, with a test harness that runs the old and new engines
+side by side on synthetic bars and asserts identical rows via `DataFrame.equals` for every trade the
+defects do not touch. Three identical cases, four behaving as intended.
+
+**Result:** `nas_orb` PF 1.534 → 1.096. `spx_orb` 1.344 → 0.812.
+
+I had predicted 1.282 and 1.152, derived by simply removing the wrong-side trades from the old
+results. That ignored the 93 and 120 entry-bar stops, which I had claimed would "barely move PF".
+They were most of the damage. Recorded because guessing a magnitude before measuring it is how the
+original numbers got published.
+
+### Bug 12 — the take-profit was anchored to the wrong price (and it ran the other way)
+
+Found by reading `orb.py` against the notebook line by line instead of assuming they matched.
+
+Live (`orb.py` lines 86-100):
+```
+entry = entry_candle.c          # close of the 09:45 NY candle
+rpu   = entry - sl
+tp    = entry + rpu * target_r
+```
+Both measured from the execution price.
+
+The backtest built `tp` from the 09:45 bar's **open**, then filled at the next bar's open and
+measured `rpu` from that fill. The target was therefore anchored to a price 15 minutes before the
+entry. A configured 10R target landed anywhere from **0.072R to 63.2R**, mean 4.44R on nas.
+
+Fixed in `patches/tp_at_fill_patch.py`: the order carries `target_r` and the engine builds the
+take-profit from the actual fill. Orders carrying an absolute `tp` are untouched, verified by
+diffing all 13 strategies: eleven came out byte-identical, only the two ORBs moved. Every TARGET
+exit now prints exactly **10.000R, std 0.0**.
+
+**This defect had been SUPPRESSING results**, cashing winners out early. `nas_orb` went back up
+1.096 → **1.202**, average win 1.99R → 2.19R. `spx_orb` 0.812 → **0.822**.
+
+**Lesson: a defect can cut either way.** Bug 11 inflated, Bug 12 deflated. I had assumed the
+direction as well as the magnitude.
+
+### A divergence I flagged that did not exist
+
+I reported that the backtest entered 15 minutes late, at 10:00 NY, against a documented 09:45.
+Wrong. Live decides on the 09:45 candle and executes at its **close**, which is 10:00 NY; the
+backtest signals on the 09:45 bar and fills at the 10:00 open. Same moment. Recorded because a
+false alarm costs real time and belongs in the record alongside the real finds.
+
+### Where it landed
+
+| | trades | win rate | PF | max DD | MC dd95 | avg win | avg loss | streak | WF | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `nas_orb` | 416 | 35.6% | 1.202 | 19.6% | 41.0% | 2.19R | −1.10R | 11 | 4/6 | fails PF (bar 1.25) |
+| `spx_orb` | 399 | 27.8% | 0.822 | 44.9% | 79.2% | 2.23R | −1.20R | 18 | 2/6 | fails all three |
+
+- **`spx_orb` is dead.** Dropping its top 3 wins takes PF to 0.720.
+- **`nas_orb` is marginal, not dead.** It misses the PF bar by 0.048. But its realised 19.6%
+  drawdown is partly sequence luck: the bootstrap 95th percentile is **41.0%**, which is not
+  something to sit through on a £2,000 account. Dropping its top 3 wins takes PF to 1.087.
+- **`dow_orb` is void**, not failed. It has never been run on this engine, and its batch-8 figures
+  came from a `metrics()` function whose R multiples never reconciled (PF 3.10 at a 9.9% win rate
+  implies wins 28x losses, impossible against a 5R target).
+- **The live −£129.24 over 38 trades at PF 0.56 is consistent with the corrected backtest.** It no
+  longer needs a story.
+
+### What it cost, and the unresolved item
+
+The holdout has been looked at twice, once on the defective engine and once on the partly-corrected
+one. It is spent. Train+validation has driven three engine revisions. **There is no clean in-sample
+data left to make a decision with.** A `raise RuntimeError` now guards the holdout cell, and it
+caught the v3 Run All, which is the only reason a third look did not happen.
+
+**Unresolved:** spx had 459 trades pre-correction and 64 rejected as wrong-side, which should leave
+395, but v3 reports 399. Four trades are unaccounted for. The candidate explanation is positions
+that rode overnight on v1 and blocked the following day's signal, now freed up by earlier exits.
+**Not verified, and not to be written up as fact.**
+
+Also cleaned up: a notebook cell had been silently setting `RISK_GBP = 100.0` partway down, so every
+result below it depended on execution order. Removed.
+
+`simulate` now reports `rejected_wrong_side`, `entry_bar_stops`, `entry_bar_targets`,
+`skipped_tight` and `margin_capped` on every run. On the ORB strategies `rejected_wrong_side`
+should read 49 (nas) and 64 (spx); if it reads 0, the correction has not loaded.
+
+**Nothing was changed to make a number look better.** No parameter touched, no target adjusted, no
+risk raised. `target_r` 5 gives 1.06 and `None` gives 1.10 against 10's 1.202, so 10 is already the
+best of three on this data and re-picking it would be the exact overfitting the protocol exists to
+prevent.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 2 survivors from 47 is a good, normal result.
+4. Most strategies fail honest testing. 0 survivors from 80, once the engine was correct, is the
+   system working rather than a failure of it.
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.
+7. **Audit the validation engine, not just the live system.** Bugs 11 and 12 were in the backtest,
+   sat there through survivor selection, and inflated then partly suppressed every published figure.
+8. **Measure a distribution before diagnosing its mean.** Repeated small samples of a right-skewed
+   population look exactly like a structural bias.
+9. **A defect can suppress results as easily as inflate them.** Do not assume the direction any more
+   than the magnitude.
 
 ## REMAINING / FUTURE
+
+**As of 12 September 2026, the top item is a decision, not a task.** The holdout is spent and
+train+validation has driven three engine revisions, so there is no clean in-sample data left. The
+three honest options:
+
+1. Keep `nas_orb` running live as the only uncontaminated evidence source, judged on live trades
+   alone with no expectation borrowed from the backtest. At PF 1.20 and a 35% win rate this needs
+   far more than 30 trades to separate from noise, so the timeline is months.
+2. Retire all three and go back to strategy search with the corrected engine.
+3. Fetch genuinely new data (a later date range, or a different instrument family) and treat it as a
+   fresh holdout.
+
+Do **not** adjust `target_r`, `risk_pct` or the stop to get `nas_orb` over 1.25.
+
+Also outstanding: re-validate or retire `dow_orb`, which has never run on engine v3.
+
+Older items below, some now closed by the above.
 
 - Audit the two open execution questions (possible duplicate same-day SPX entry; logged entry price
   vs actual fill) before the 25-30 trade review, since either would dirty the sample.

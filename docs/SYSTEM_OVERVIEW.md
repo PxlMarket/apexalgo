@@ -112,7 +112,8 @@ Spread bet accounts allow 0.01-unit sizing, which the CFD accounts do not.
 
 - `-006`: NAS100 ORB, 0.75% risk
 - `-007`: SPX500 ORB, 1% risk
-- `-008`: US30 (Dow) ORB, 0.25% risk, 5R target (low-confidence survivor, forward-testing)
+- `-008`: US30 (Dow) ORB, 0.25% risk, 5R target (forward-testing; its validation is void as of
+  12 September 2026, see Known limitations)
 
 Retired: `-001` (main, kept empty as a "graduation" account), `-002`/`-003`/`-004` (the CFD
 accounts used for the July forward test), `-005` (spare).
@@ -163,6 +164,20 @@ accounts used for the July forward test), `-005` (spare).
 - **Never let a failed lookup retry forever.** The Bug 8 failure logged ~200 identical errors in an
   hour and left a phantom open position that would have blocked the next day's entry. Failed
   resolutions now escalate at 5 attempts and give up at 30 with a loud alert.
+- **Audit the validation engine, not just the live system.** Bugs 11 and 12 were in `simulate`, not
+  in any live code. They sat there through survivor selection and through nine months of published
+  figures. Roughly half of each strategy's backtested profit came from trades the live system
+  physically cannot open (a stop on the wrong side of the fill, which `orb.py` refuses and Oanda
+  rejects). Read the strategy file against the backtest line by line rather than assuming they
+  match.
+- **A defect can suppress results as easily as inflate them.** Bug 11 inflated the backtest; Bug 12
+  deflated it by anchoring the take-profit to a price 15 minutes before the fill. Do not assume the
+  direction of an error any more than its magnitude.
+- **Measure a distribution before diagnosing its mean.** The live "win-size bias" chased across four
+  samples was an artefact of comparing an 11-trade mean against a right-skewed population whose mean
+  sits in its tail. Live's +1.26R was the backtest median. Use the median for small live samples.
+- **Never let a notebook cell mutate a global partway down.** A stray `RISK_GBP = 100.0` halfway
+  through the backtest notebook made every result below it depend on execution order.
 
 ## Running it
 
@@ -196,9 +211,10 @@ firewall, so the only way in is Caddy on 443.
 - Position sizing at small balances was the binding constraint on ever going live, and is resolved
   by the move to spread bet sub-accounts (0.01-unit minimum). On a CFD account, whole-unit sizing at
   £1,000-2,000 skipped nearly every setup. See below.
-- The Dow strategy is a low-confidence survivor: it cleared the full backtest gauntlet including the
-  locked holdout, but on only ~101 trades carried by roughly ten winners. It's live to
-  forward-test, not because it's proven.
+- **The Dow strategy's validation is VOID as of 12 September 2026.** It was a low-confidence
+  survivor on ~101 trades carried by roughly ten winners, and those figures came from the defective
+  engine (Bugs 11/12) *and* from a `metrics()` function whose R multiples never reconciled. It has
+  never been run on the corrected engine. It is not "failed", it is unvalidated.
 - **Dow trades rarely by design, and its rate is decaying.** As of 3 August 2026 it has taken zero
   live trades in roughly 21 trading days. An earlier version of this document called US30 "close to
   untradeable" at this balance, based on three observed skips. That was an overstatement from too
@@ -231,7 +247,8 @@ firewall, so the only way in is Caddy on 443.
 - **Dow under-risks in practice at £2,000.** Its ideal size is often below 0.02 units — on 8 August
   it needed 0.019 and floored to 0.01, staking **53% of its intended risk**. Under-risking is safe,
   but it means Dow's live returns will run materially below its backtest, on top of it already being
-  the low-confidence survivor. NAS (96%) and SPX (99.7%) size accurately. At £1,000 the floor only
+  the low-confidence survivor (whose validation is now void, see above). NAS (96%) and SPX (99.7%)
+  size accurately. At £1,000 the floor only
   affords Dow stops up to ~317 points, and 270-point ranges have been seen live, so wide days will
   still skip.
 
@@ -250,28 +267,38 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   It now closes only the side holding units, returns success/failure, retries a failed close, and
   alerts. Verified in the log: `NY close, liquidating.` → `Position closed (longUnits).` → `Trade
   closed: WIN exit=7605.80 pnl=+63.98`.
-- Accumulate 25-30 clean live trades on the £2,000 spread bet sub-accounts and judge
-  live-vs-backtest. **The count restarts from a clean boundary set on 23 August 2026** and stands at
-  38 trades, 11 wins (28.9%), −£129.24 as of 9 September. The win-size investigation (Phase 15)
-  found exit mix, stop behaviour and average loss all match the backtest; the gap is session-close
-  win size (+1.26R live vs +2.32R/+4.20R), and the next step is the actual backtest distribution. Average win 1.37R against a backtest
-  1.78-2.73R — a gap now seen across three samples and the main thing to watch (Phase 14). Judge against the margin-corrected benchmark
-  (NAS PF 1.59 / SPX 1.39), not the earlier 1.70 / 1.40.
+- **THE OPEN ITEM IS NOW A DECISION, NOT A MEASUREMENT (Phase 16, 12 September 2026).** Four
+  defects were found in the backtest engine, all predating survivor selection. Corrected:
+  `nas_orb` PF **1.202** / 19.6% DD / 4/6 WF (fails the 1.25 bar by 0.048, passes the other two);
+  `spx_orb` PF **0.822** / 44.9% DD / 2/6 WF (fails all three). **Survivors: 0 from 80.**
+  - The win-size investigation is closed and the answer was not a bias: the backtest's close-win
+    distribution is right-skewed (nas median 1.206R, spx median 1.453R) and live's +1.26R sits on
+    the median. Judge small live samples against the MEDIAN, not the mean.
+  - The live record of 38 trades, 11 wins (28.9%), −£129.24, PF 0.56 since the 23 August boundary is
+    consistent with the corrected backtest rather than being a puzzle.
+  - **The holdout is spent** (two looks, both on defective engines) and train+validation has driven
+    three engine revisions, so there is no clean in-sample data left. The options are: keep
+    `nas_orb` running as the only uncontaminated evidence source, retire all three, or fetch
+    genuinely new data as a fresh holdout. Do not adjust `target_r`, `risk_pct` or the stop to get
+    nas over the bar.
+  - Superseded benchmarks, kept for the record: 1.70 / 1.40 (pre-margin), then 1.59 / 1.39
+    (post-margin), both defective-engine output.
 - **Done: the Bug 9 fix was demonstrated on 28 August** (an SPX range of 0.035% traded where the
   old code would have skipped it). The gate was also verified genuinely disabled on 26 August, at
   the five-session threshold this project had committed to.
-- **Consider whether SPX is the right instrument at £2,000.** Its tight stops are what make it
-  attractive and also what causes margin to bind on 25% of its trades (Phase 13). Not a question to
-  answer at n=15. The 26 trades to 20 August were run
+- **Whether SPX is the right instrument at £2,000 is now moot: `spx_orb` fails the survivor bar
+  outright on the corrected engine** (PF 0.822, 44.9% DD, 2/6 WF, Phase 16). The margin question
+  below stands as a record of why its tight stops were always a double-edged feature. The 26 trades to 20 August were run
   with a live-only minimum-stop filter the backtest never had (Bug 9), so they measured a filtered
   version of the strategy: win rate and average loss tracked, but average win was 1.10R against
   1.78-2.73R and none of the 26 reached target.
   The previous 16 trades measured a broken session-close exit and then a whole-unit sizing
   constraint the backtest never had; they are archived, not deleted.
-  The benchmark is the locked holdout re-run at live-matched sizing: `nas_orb` 36.8% win rate, PF
-  1.70, max DD 11.3%, avg win £268 / avg loss £92, worst losing streak 13. `spx_orb` 35.1%, PF 1.40,
-  max DD 17.0%, avg win £242 / avg loss £93, worst losing streak 11. Expect about 1 win in 3, and
-  treat a losing run shorter than ~11 as normal rather than as evidence of a fault.
+  The benchmark quoted here (`nas_orb` 36.8% / PF 1.70 / 11.3% DD, `spx_orb` 35.1% / PF 1.40 /
+  17.0% DD) is **superseded: defective engine, see Phase 16.** Corrected: `nas_orb` 35.6% / PF
+  1.202 / 19.6% DD / avg win 2.19R / avg loss −1.10R / worst streak 11; `spx_orb` 27.8% / PF 0.822 /
+  44.9% DD / avg win 2.23R / avg loss −1.20R / worst streak 18. Expect about 1 win in 3, and treat a
+  losing run shorter than ~11 as normal rather than as evidence of a fault.
 - **Done (3 August 2026):** the notebooks were re-run with the patched `stats_row`
   (`stats_row_patch.py`) to capture average win, average loss and longest losing streak. All
   pre-existing metrics came back identical, confirming the patch was non-destructive.

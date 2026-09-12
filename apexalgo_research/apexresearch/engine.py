@@ -138,7 +138,7 @@ def size_position(risk_home: float, rpu: float, fx_quote_per_home: float,
 # --------------------------------------------------------------------------
 def simulate(d, strat: Callable, params: dict, inst: InstrumentSpec,
              sz: SizingSpec, baseline_equity: float = 10000.0,
-             detailed: bool = True) -> pd.DataFrame:
+             detailed: bool = True, legacy_bugs: bool = False) -> pd.DataFrame:
     """Bar-by-bar honest simulator.
 
     strat(d, i, ctx, p) -> {"order": {dir, sl, tp, type?, price?, expiry?}}
@@ -147,6 +147,20 @@ def simulate(d, strat: Callable, params: dict, inst: InstrumentSpec,
 
     Frame needs columns: time, bo/bh/bl/bc, ao/ah/al/ac, mo/mh/ml/mc.
     Longs fill on ask and exit on bid, shorts the reverse. Ties go against us.
+
+    An order may carry EITHER an absolute "tp" price OR an "rr" multiple. With
+    "rr" the target is built from the ACTUAL FILL, which is what the live system
+    does (apexalgo/strategies/orb.py computes rpu and tp from the same execution
+    price). Anchoring tp to a signal-bar price while sizing off the fill is
+    Bug 12: it made a configured 10R target land anywhere from 0.072R to 63R.
+
+    legacy_bugs=True reproduces the four pre-September-2026 defects exactly, so
+    the regression suite can still prove parity with the notebook engines. It
+    must NEVER be used for research. See patches/entry_bar_stop_patch.py and
+    patches/tp_at_fill_patch.py.
+
+    out.attrs carries rejected_wrong_side / entry_bar_stops / entry_bar_targets
+    / skipped_size. Check them after every run.
     """
     if not isinstance(d, FastFrame):
         d = FastFrame(d)
@@ -161,46 +175,96 @@ def simulate(d, strat: Callable, params: dict, inst: InstrumentSpec,
     pending = None
     pos = None
     ctx = {"scratch": {}, "pos": None}
+    n_wrong_side = n_bar_stops = n_bar_targets = n_skipped_size = 0
+
+    def bar_exit(row, pos):
+        """Stop/target test for ONE bar. Stop wins a tie, as it always did."""
+        if pos["dir"] == "SHORT":
+            hit_sl = row.ah >= pos["sl"]
+            hit_tp = pos["tp"] is not None and row.al <= pos["tp"]
+        else:
+            hit_sl = row.bl <= pos["sl"]
+            hit_tp = pos["tp"] is not None and row.bh >= pos["tp"]
+        if hit_sl:
+            return (pos["sl"] + slip if pos["dir"] == "SHORT" else pos["sl"] - slip), "STOP"
+        if hit_tp:
+            return pos["tp"], "TARGET"
+        return None, None
+
+    def record(row, pos, exit_px, etype):
+        """Append a closed trade. Single source of truth for the trade row."""
+        nonlocal equity
+        nights = max(0, (row.time.date() - pos["open_time"].date()).days)
+        mv = (pos["entry"] - exit_px) if pos["dir"] == "SHORT" else (exit_px - pos["entry"])
+        pnl_quote = mv * pos["units"] + nights * pos["units"] * fin
+        rate = inst.fx_gain if pnl_quote >= 0 else inst.fx_loss
+        pnl_home = round(pnl_quote * rate, 2)
+        rpu_t = abs(pos["entry"] - pos["sl"])
+        # Bug 11c: result is derived from the P&L, never from which branch fired.
+        t = {"close_time": row.time, "pnl": pnl_home,
+             "result": "WIN" if pnl_home > 0 else "LOSS",
+             "duration_h": round((row.time - pos["open_time"]).total_seconds() / 3600, 1)}
+        if detailed:
+            t.update({"open_time": pos["open_time"], "direction": pos["dir"],
+                      "entry": pos["entry"], "sl": pos["sl"], "tp": pos["tp"],
+                      "exit": round(exit_px, 5), "units": pos["units"],
+                      "stop_pts": round(rpu_t, 5), "exit_type": etype,
+                      "r_multiple": round(mv / rpu_t, 3) if rpu_t > 0 else 0.0})
+        trades.append(t)
+        equity += pnl_home
 
     for i in range(len(rows)):
         row = rows[i]
 
         # ---- manage open position ----
         if pos:
-            if pos["dir"] == "SHORT":
-                hit_sl = row.ah >= pos["sl"]
-                hit_tp = pos["tp"] is not None and row.al <= pos["tp"]
-            else:
-                hit_sl = row.bl <= pos["sl"]
-                hit_tp = pos["tp"] is not None and row.bh >= pos["tp"]
-            exit_px = result = None
-            if hit_sl:
-                exit_px = pos["sl"] + slip if pos["dir"] == "SHORT" else pos["sl"] - slip
-                result = "LOSS"
-            elif hit_tp:
-                exit_px, result = pos["tp"], "WIN"
-            else:
+            if legacy_bugs:
+                if pos["dir"] == "SHORT":
+                    hit_sl = row.ah >= pos["sl"]
+                    hit_tp = pos["tp"] is not None and row.al <= pos["tp"]
+                else:
+                    hit_sl = row.bl <= pos["sl"]
+                    hit_tp = pos["tp"] is not None and row.bh >= pos["tp"]
+                exit_px = result = None
+                if hit_sl:
+                    exit_px = pos["sl"] + slip if pos["dir"] == "SHORT" else pos["sl"] - slip
+                    result = "LOSS"
+                elif hit_tp:
+                    exit_px, result = pos["tp"], "WIN"
+                else:
+                    ctx["pos"] = pos
+                    act = strat(d, i, ctx, p)
+                    if act and act.get("close"):
+                        exit_px = row.ac if pos["dir"] == "SHORT" else row.bc
+                        mv = (pos["entry"] - exit_px) if pos["dir"] == "SHORT" else (exit_px - pos["entry"])
+                        result = "WIN" if mv >= 0 else "LOSS"
+                if exit_px is not None:
+                    nights = max(0, (row.time.date() - pos["open_time"].date()).days)
+                    mv = (pos["entry"] - exit_px) if pos["dir"] == "SHORT" else (exit_px - pos["entry"])
+                    pnl_quote = mv * pos["units"] + nights * pos["units"] * fin
+                    rate = inst.fx_gain if pnl_quote >= 0 else inst.fx_loss
+                    pnl_home = round(pnl_quote * rate, 2)
+                    t = {"close_time": row.time, "pnl": pnl_home, "result": result,
+                         "duration_h": round((row.time - pos["open_time"]).total_seconds() / 3600, 1)}
+                    if detailed:
+                        t.update({"open_time": pos["open_time"], "direction": pos["dir"],
+                                  "entry": pos["entry"], "sl": pos["sl"], "tp": pos["tp"],
+                                  "exit": round(exit_px, 5), "units": pos["units"],
+                                  "stop_pts": round(abs(pos["entry"] - pos["sl"]), 5)})
+                    trades.append(t)
+                    equity += pnl_home
+                    pos, ctx["pos"] = None, None
+                continue
+
+            exit_px, etype = bar_exit(row, pos)
+            if exit_px is None:
                 ctx["pos"] = pos
                 act = strat(d, i, ctx, p)
                 if act and act.get("close"):
                     exit_px = row.ac if pos["dir"] == "SHORT" else row.bc
-                    mv = (pos["entry"] - exit_px) if pos["dir"] == "SHORT" else (exit_px - pos["entry"])
-                    result = "WIN" if mv >= 0 else "LOSS"
+                    etype = "CLOSE"
             if exit_px is not None:
-                nights = max(0, (row.time.date() - pos["open_time"].date()).days)
-                mv = (pos["entry"] - exit_px) if pos["dir"] == "SHORT" else (exit_px - pos["entry"])
-                pnl_quote = mv * pos["units"] + nights * pos["units"] * fin
-                rate = inst.fx_gain if pnl_quote >= 0 else inst.fx_loss
-                pnl_home = round(pnl_quote * rate, 2)
-                t = {"close_time": row.time, "pnl": pnl_home, "result": result,
-                     "duration_h": round((row.time - pos["open_time"]).total_seconds() / 3600, 1)}
-                if detailed:
-                    t.update({"open_time": pos["open_time"], "direction": pos["dir"],
-                              "entry": pos["entry"], "sl": pos["sl"], "tp": pos["tp"],
-                              "exit": round(exit_px, 5), "units": pos["units"],
-                              "stop_pts": round(abs(pos["entry"] - pos["sl"]), 5)})
-                trades.append(t)
-                equity += pnl_home
+                record(row, pos, exit_px, etype)
                 pos, ctx["pos"] = None, None
             continue
 
@@ -217,12 +281,40 @@ def simulate(d, strat: Callable, params: dict, inst: InstrumentSpec,
                     filled, fill_px = True, pending["price"]
             if filled:
                 rpu = abs(fill_px - pending["sl"])
+                # Bug 11b: a fill at or past its own stop. orb.py refuses the day
+                # ("bad geometry") and Oanda rejects a stop on the wrong side, so
+                # live can never open these. Neither may the backtest.
+                wrong_side = (
+                    (pending["dir"] == "LONG" and fill_px <= pending["sl"]) or
+                    (pending["dir"] == "SHORT" and fill_px >= pending["sl"]))
+                if wrong_side and not legacy_bugs:
+                    n_wrong_side += 1
+                    pending = None
+                    continue
                 risk_home = (equity * sz.risk_pct) if sz.risk_pct is not None else sz.risk_home
                 units = size_position(risk_home, rpu, fx_quote_per_home, sz)
                 if units > 0:
+                    # Bug 12: target measured from the FILL, matching orb.py.
+                    tp_px = pending.get("tp")
+                    if not legacy_bugs and pending.get("rr"):
+                        tp_px = (fill_px + rpu * pending["rr"]
+                                 if pending["dir"] == "LONG"
+                                 else fill_px - rpu * pending["rr"])
                     pos = {"dir": pending["dir"], "entry": fill_px, "sl": pending["sl"],
-                           "tp": pending["tp"], "units": units, "open_time": row.time,
+                           "tp": tp_px, "units": units, "open_time": row.time,
                            "entry_i": i}
+                    # Bug 11a: the bar we filled on is a bar like any other.
+                    if not legacy_bugs:
+                        ex, et = bar_exit(row, pos)
+                        if ex is not None:
+                            if et == "STOP":
+                                n_bar_stops += 1
+                            else:
+                                n_bar_targets += 1
+                            record(row, pos, ex, et)
+                            pos = None
+                else:
+                    n_skipped_size += 1
                 pending = None
             else:
                 pending["age"] = pending.get("age", 0) + 1
@@ -242,7 +334,21 @@ def simulate(d, strat: Callable, params: dict, inst: InstrumentSpec,
                 o["type"] = "market"
             pending = o
 
-    return pd.DataFrame(trades)
+    out = pd.DataFrame(trades)
+    out.attrs["rejected_wrong_side"] = n_wrong_side
+    out.attrs["entry_bar_stops"] = n_bar_stops
+    out.attrs["entry_bar_targets"] = n_bar_targets
+    out.attrs["skipped_size"] = n_skipped_size
+    out.attrs["legacy_bugs"] = bool(legacy_bugs)
+    return out
+
+
+def engine_attrs(trades) -> str:
+    a = getattr(trades, "attrs", {})
+    return (f"rejected_wrong_side={a.get('rejected_wrong_side', 0)} "
+            f"entry_bar_stops={a.get('entry_bar_stops', 0)} "
+            f"entry_bar_targets={a.get('entry_bar_targets', 0)} "
+            f"skipped_size={a.get('skipped_size', 0)}")
 
 
 def config_hash(**parts) -> str:

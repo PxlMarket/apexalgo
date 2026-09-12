@@ -73,11 +73,12 @@ def entry_session_orb(d, i, ctx, p):
     if S.get("fdir") is None or hm != open_m + p.get("bar_min", 15):
         return None
     S["done"] = True
+    # The sl >= entry check that used to live here tested the SIGNAL bar's open,
+    # not the fill, which is exactly how 49 nas / 64 spx wrong-side trades got
+    # through in the notebooks. The engine now rejects on the fill instead.
     if S["fdir"] == "LONG":
-        entry, sl = row.ao, S["fl"]
-        return None if sl >= entry else {"dir": "LONG", "sl": sl, "entry_ref": entry}
-    entry, sl = row.bo, S["fh"]
-    return None if sl <= entry else {"dir": "SHORT", "sl": sl, "entry_ref": entry}
+        return {"dir": "LONG", "sl": S["fl"], "entry_ref": row.ao}
+    return {"dir": "SHORT", "sl": S["fh"], "entry_ref": row.bo}
 
 
 def entry_donchian(d, i, ctx, p):
@@ -281,15 +282,22 @@ def make_strategy(entry_fn: Callable, filter_fn: Callable, exit_mode: str) -> Ca
             return None
         if not filter_fn(d, i, ctx, p, o):
             return None
+        # entry_ref is the SIGNAL bar's price. The engine fills on the NEXT bar
+        # and sizes off abs(fill - sl), so anchoring the target here would put tp
+        # and rpu on two different prices. That is Bug 12: it made a configured
+        # 10R target land anywhere from 0.072R to 63R in the notebooks. The order
+        # carries rr and the engine builds tp from the actual fill, which is what
+        # apexalgo/strategies/orb.py does.
+        #
+        # The wrong-side geometry check also belongs to the engine now, for the
+        # same reason: checking it here tests the wrong bar (Bug 11b).
         entry = o.pop("entry_ref")
-        r = abs(entry - o["sl"])
-        if r <= 0:
+        if abs(entry - o["sl"]) <= 0:
             return None
+        o["tp"] = None
         rr = p.get("rr")
         if rr:
-            o["tp"] = entry + r * rr if o["dir"] == "LONG" else entry - r * rr
-        else:
-            o["tp"] = None
+            o["rr"] = rr
         o["type"] = "market"
         return {"order": o}
     return strat

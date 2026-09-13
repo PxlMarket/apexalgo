@@ -210,6 +210,29 @@ legacy/              retired bots, kept deliberately (has its own README)
 README.md            at root
 ```
 
+### Research package: `apexalgo_research/`
+Separate from the live system, cannot place orders. Config = (entry, filter, exit, family,
+granularity) at DEFAULT params, run across every instrument in a family with trades POOLED. No
+parameter grid. Ten gates, cheap first, every result recorded pass or fail. Batch-level BH-FDR over
+EVERY hypothesis tested, not just survivors.
+
+Patched 12 Sep 2026: it had inherited Bugs 11a/b/c and 12 from the notebooks (`legacy_bugs=True`
+reproduces them for regression parity), plus two of its own. The split was a row-count fraction and
+is now a fixed `SPLIT_DATE`. p-values assumed independent trades and are now clustered by day:
+unclustered 0.0106 vs clustered 0.1251 on the test fixture, a factor of 11.8, so the FDR gate was
+being fed p-values an order of magnitude too small. `results/results.parquet` from 8 Aug is void.
+
+**Before any campaign:** set `SPLIT_DATE` deliberately and write down why (moving it later is
+retrospective data selection); set `n_trials` to count EVERY hypothesis ever tested against this
+data, not one run's configs (the project is 80+ deep already); sync with `start=None` so each
+instrument uses its verified real-quote start; run all five test suites first.
+
+**Data:** real Oanda bid/ask quotes start 2012 for the indices (2014 for US2000) and 2005 for FX.
+Anything earlier is backfilled mid prices with a ZERO SPREAD, i.e. free fills.
+`assert_real_quotes()` raises on it. Six index CFDs are tradeable at £2,000 (`min_size` 0.01):
+NAS100, SPX500, US30, US2000, DE30, JP225. DE30 and JP225 have never been tested and have their own
+cash-session opens, which makes them the real independent test of the ORB idea.
+
 ### Deploy loop
 Edit on PC → `scp` to VPS → syntax check → `systemctl restart apexalgo` → verify it came up →
 copy into repo → token scan → commit → push. Optionally `md5sum` vs `Get-FileHash` to confirm repo

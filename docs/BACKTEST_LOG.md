@@ -316,6 +316,31 @@ fact.**
 `rejected_wrong_side` should be non-zero (49 nas / 64 spx); if it reads 0 the correction has not
 loaded.
 
+### The research package had the same defects (12 September 2026)
+
+`apexalgo_research/` lifted its engine from the notebooks in August, so it inherited all four. Its
+`results/results.parquet` and `dashboard.json` from 8 August are **void**, not stale, and were
+deleted. The package was patched the same way, with `legacy_bugs=True` preserving exact parity with
+the notebook engines so the historical record stays reproducible.
+
+Two further defects were found in its statistics layer, neither of which exists in the notebooks:
+
+- **The train/holdout split was a row-count fraction**, `int(len(df) * 0.75)`. Correct for one
+  instrument and wrong for a pool: instruments have different amounts of history, so each one's
+  boundary fell on a different calendar date. On the test fixture the old cut separated two
+  instruments by eight months. It is a fixed date (`SPLIT_DATE`) now.
+- **p-values assumed independent trades.** A t-test on pooled trades from four indices that all fire
+  off the same 09:30 open treats one morning as four observations. On a fixture of 4 instruments x
+  250 days the unclustered p-value was 0.0106 and the day-clustered one 0.1251, a factor of 11.8.
+  The FDR gate was therefore being fed p-values an order of magnitude too small on every pooled
+  config, which defeats the one gate in the system designed to stop mass testing manufacturing
+  survivors.
+
+Worth recording what the funnel's own positive control does on the corrected engine. The planted,
+guaranteed, deliberately-inserted ORB edge still clears all ten gates, but its profit factor fell
+from 2.538 / 3.06 / 3.588 to **1.654 / 1.789 / 1.800**. A real edge, known to exist because it was
+put there on purpose, comes in at 1.8. `nas_orb` was claiming 1.59 on live market data.
+
 ## Notes on specific results worth remembering
 
 - **The original gold ("Casper") strategy** showed a 52% win rate in its naive backtest. Under

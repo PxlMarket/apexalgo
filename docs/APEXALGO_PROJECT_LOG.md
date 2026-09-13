@@ -1441,6 +1441,38 @@ risk raised. `target_r` 5 gives 1.06 and `None` gives 1.10 against 10's 1.202, s
 best of three on this data and re-picking it would be the exact overfitting the protocol exists to
 prevent.
 
+### The research package had the same bugs, plus two of its own
+
+`apexalgo_research/` lifted its engine from the notebooks in August, so it inherited Bugs 11a/b/c
+and 12 wholesale. Its `results/results.parquet` from 8 August is **void**, not stale, and was
+deleted. Patched with a `legacy_bugs=True` flag that reproduces the defects exactly, so the 16
+regression checks proving parity with the notebook engines still pass unchanged rather than having
+to be thrown away.
+
+**Two further defects, both in the statistics layer:**
+
+- **The train/holdout split was a row-count fraction.** `int(len(df) * 0.75)` is correct for one
+  instrument and wrong for a pool, because instruments have different amounts of history and each
+  one's boundary therefore lands on a different calendar date. On the test fixture the old cut put
+  two instruments eight months apart. Now a fixed `SPLIT_DATE`.
+- **p-values assumed independent trades.** A t-test on pooled trades from four indices firing off
+  the same 09:30 open treats one morning as four observations. Fixture of 4 instruments x 250 days:
+  unclustered p = 0.0106, day-clustered p = 0.1251. **A factor of 11.8.** The FDR gate, the single
+  thing in this system designed to stop mass testing manufacturing survivors, was being handed
+  p-values an order of magnitude too small on every pooled config. `pval_unclustered` is kept
+  alongside so the inflation stays visible rather than being quietly corrected away.
+
+Also added `DATA_START` per instrument and `assert_real_quotes()`, which raises rather than warns,
+after finding that Oanda's index CFD history before 2012 is backfilled from an index feed with
+bid == ask == mid. Eight years of zero-spread candles. Syncing the full history and running a
+campaign on it would have produced beautifully validated strategies built on free fills, with
+nothing in the output to reveal it.
+
+**The number worth keeping:** the funnel's positive control plants a guaranteed ORB edge in
+synthetic data. On the corrected engine it still clears all ten gates, but its profit factor fell
+from 2.538 / 3.06 / 3.588 to **1.654 / 1.789 / 1.800**. A deliberately-inserted, known-to-exist edge
+scores 1.8. `nas_orb` was claiming 1.59 on real market data.
+
 ---
 
 ## KEY PRINCIPLES (the things that kept me honest)

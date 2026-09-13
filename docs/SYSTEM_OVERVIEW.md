@@ -185,6 +185,79 @@ accounts used for the July forward test), `-005` (spare).
   sits in its tail. Live's +1.26R was the backtest median. Use the median for small live samples.
 - **Never let a notebook cell mutate a global partway down.** A stray `RISK_GBP = 100.0` halfway
   through the backtest notebook made every result below it depend on execution order.
+- **Correlated trades are not independent observations.** Four indices firing off the same session
+  open is one morning, not four data points. Any statistic that assumes independence (a t-test, and
+  therefore every multiple-testing correction downstream of one) has to be clustered or it
+  overstates the evidence by roughly the square root of the number of correlated instruments.
+- **Check the data the same way you check the code.** Eight years of Oanda index history turned out
+  to be backfilled mid prices with a zero spread, so every fill priced off it would have been free.
+  It looked like a windfall and it was a trap, and it took one query per era to find.
+
+## The research package (`apexalgo_research/`)
+
+Separate from the live system. Nothing in here can place an order or touch a config. It exists to
+answer one question: is this config an edge, or is it the best of N coin flips?
+
+```
+apexresearch/data.py        fetch, cache, date-split, cost specs, quote-quality guard
+apexresearch/engine.py      the simulator. `legacy_bugs=True` reproduces the pre-Sep-2026 defects
+apexresearch/strategies.py  entry/filter/exit primitives and the config generator
+apexresearch/metrics.py     PF, Sharpe, deflated Sharpe, BH-FDR, bootstrap, concentration
+apexresearch/funnel.py      the ten gates, in cheap-first order, plus batch-level FDR
+tests/                      regression, controls, and the fix-specific suites
+results/                    campaign output (EMPTY as of 12 Sep 2026, see below)
+```
+
+**Design principle: deep, not broad.** A config is (entry, filter, exit, family, granularity) at
+default params, run across every instrument in its family with the trades POOLED. No parameter grid.
+A config judged on 4 instruments x 9 years produces thousands of trades rather than 155, and sample
+size is the only thing that makes a result testable once you have run a thousand trials. Parameter
+neighbours exist solely for the sensitivity gate and are never allowed to replace a config.
+
+**Gate order** (a config that dies at gate 3 never runs gates 4 to 10, and its death is RECORDED):
+min_trades, concentration, sizeability, profit_factor, max_drawdown, walk_forward, consistency,
+sensitivity, bootstrap, deflated_sharpe, then batch-level fdr. The holdout is gate 11 and is
+manual, never in a loop.
+
+**The denominator is the point.** Every config's result is stored whether it passes or fails. A
+funnel that only keeps survivors is a fishing report.
+
+### Fixes of 12 September 2026
+
+The package inherited its engine from the notebooks in August, which means it inherited Bugs 11a,
+11b, 11c and 12. `results/results.parquet` and `dashboard.json` from 8 August were produced by that
+engine and are **void**, not stale. They were deleted.
+
+- **Engine corrected**, with `legacy_bugs=True` preserving exact parity with the notebook engines so
+  historical results stay reproducible. `tests/test_engine_regression.py` proves the legacy path;
+  `tests/test_engine_bug11_12.py` proves the corrected one.
+- **Orders carry `rr`, not an absolute `tp`.** Every entry primitive anchored its target to a
+  signal-bar price while the engine sized off the fill. Corrected targets now land on exactly their
+  multiple, standard deviation zero.
+- **The split is a DATE (`SPLIT_DATE`), not a row-count fraction.** Instruments have different
+  amounts of history, so a fractional cut put each one's train/holdout boundary on a different
+  calendar date. On the test fixture the old cut separated two instruments by eight months.
+- **p-values are CLUSTERED BY DAY.** Four indices firing off the same session open are one
+  observation, not four. Unclustered the test fixture gave p=0.0106; clustered, p=0.1251. Nearly
+  12x. The FDR gate, the single thing designed to stop mass testing producing false survivors, was
+  being fed p-values an order of magnitude too small on every pooled config. `pval_unclustered` is
+  kept alongside so the inflation stays visible.
+- **`DATA_START` is per instrument and `assert_real_quotes()` raises.** Oanda's index CFD history
+  before 2012 is backfilled from an index feed: bid equals ask equals mid, so the spread is zero and
+  fills are free. Verified by sampling zero-spread share per era across 2005-2025.
+
+### Before running a campaign
+
+1. **Set `SPLIT_DATE` deliberately and write down why.** Once you sync and run, moving it is
+   retrospective data selection. Currently 2022-01-01.
+2. **Set `n_trials` honestly.** It feeds the deflated-Sharpe bar directly and must count every
+   hypothesis ever tested against this data, not just the configs in one run. The project is 80+
+   deep from the notebook work alone. Undercounting it is the same class of error as correcting BH
+   against survivors instead of trials.
+3. **Sync with `start=None`** so each instrument uses its own verified real-quote start date. A
+   single global start pulls synthetic backfill for whichever instrument has the shortest real
+   history.
+4. **Run all five test suites first.** They take about ten minutes including the end-to-end.
 
 ## Running it
 

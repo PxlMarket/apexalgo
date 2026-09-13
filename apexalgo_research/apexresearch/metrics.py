@@ -79,7 +79,8 @@ def sharpe_per_trade(pnl: np.ndarray, periods_per_year: float | None = None) -> 
 # Multiple testing
 # --------------------------------------------------------------------------
 def deflated_sharpe(pnl: np.ndarray, n_trials: int,
-                    trial_sharpes: np.ndarray | None = None) -> dict:
+                    trial_sharpes: np.ndarray | None = None,
+                    cluster=None) -> dict:
     """Bailey & Lopez de Prado's Deflated Sharpe Ratio.
 
     Answers: given that I tried n_trials strategies, and given this one's
@@ -88,13 +89,29 @@ def deflated_sharpe(pnl: np.ndarray, n_trials: int,
     trial_sharpes: the Sharpes of all trials in the batch, used to estimate the
     variance of the trial distribution. Falls back to a conservative default.
 
+    cluster: PASS THIS WHENEVER THE TRADES ARE POOLED ACROSS INSTRUMENTS.
+
+    Both terms of this test scale with the number of observations, and both
+    move in the PERMISSIVE direction if that number is inflated. The noise bar
+    sr0 scales with sqrt(v) where v defaults to 1/n, so four correlated trades
+    per morning halve the bar. The z-score scales with sqrt(n-1), so the same
+    inflation doubles it. Measured on a 1000-day x 4-instrument fixture: bar
+    0.0531 vs 0.1063, dsr 1.0 vs 0.83 on an identical Sharpe. That is the
+    difference between a pass and a fail at gate 9.
+
+    This is the same correction already applied to pval_from_trades. It was
+    missing here and in bootstrap_pf. Found 13 September 2026.
+
     Returns dict with expected_max_sharpe (the bar luck alone would clear),
     dsr (probability true SR > 0), and pass_ (dsr > 0.95).
     """
     pnl = np.asarray(pnl, dtype=float)
+    if cluster is not None:
+        pnl = cluster_sum(pnl, cluster)
     n = len(pnl)
     out = {"sharpe": 0.0, "expected_max_sharpe": float("nan"), "dsr": 0.0,
-           "n_trials": int(n_trials), "n_obs": int(n)}
+           "n_trials": int(n_trials), "n_obs": int(n),
+           "clustered": cluster is not None}
     if n < 10 or pnl.std(ddof=1) == 0:
         return out
 
@@ -151,6 +168,28 @@ def benjamini_hochberg(pvals: np.ndarray, q: float = 0.10) -> np.ndarray:
     return keep
 
 
+def _cluster_key(cluster) -> pd.Series:
+    """Normalise a cluster label into something groupby can use. Datetime-like
+    labels are floored to the DATE, which is the cluster that matters: trades
+    fired by the same session open on several instruments."""
+    key = pd.Series(cluster).reset_index(drop=True)
+    if pd.api.types.is_datetime64_any_dtype(key):
+        key = pd.to_datetime(key).dt.date
+    return key
+
+
+def cluster_sum(pnl: np.ndarray, cluster) -> np.ndarray:
+    """Per-cluster PnL totals. One observation per day instead of one per trade."""
+    pnl = np.asarray(pnl, dtype=float)
+    return pd.Series(pnl).groupby(_cluster_key(cluster).values).sum().values
+
+
+def cluster_blocks(pnl: np.ndarray, cluster) -> list:
+    """The trades of each cluster, kept together. For block resampling."""
+    pnl = np.asarray(pnl, dtype=float)
+    return [v.values for _, v in pd.Series(pnl).groupby(_cluster_key(cluster).values)]
+
+
 def pval_from_trades(pnl: np.ndarray, cluster=None) -> float:
     """One-sided p-value that mean PnL > 0. t-test, no distributional heroics.
 
@@ -174,12 +213,9 @@ def pval_from_trades(pnl: np.ndarray, cluster=None) -> float:
     """
     pnl = np.asarray(pnl, dtype=float)
     if cluster is not None:
-        key = pd.Series(cluster).reset_index(drop=True)
         # is_datetime64_any_dtype handles tz-aware columns; np.issubdtype does
-        # not and raises on datetime64[us, UTC].
-        if pd.api.types.is_datetime64_any_dtype(key):
-            key = pd.to_datetime(key).dt.date
-        pnl = (pd.Series(pnl).groupby(key.values).sum().values)
+        # not and raises on datetime64[us, UTC]. See _cluster_key.
+        pnl = cluster_sum(pnl, cluster)
     if len(pnl) < 3 or pnl.std(ddof=1) == 0:
         return 1.0
     t = pnl.mean() / (pnl.std(ddof=1) / np.sqrt(len(pnl)))
@@ -237,24 +273,53 @@ def concentration(pnl: np.ndarray) -> dict:
     }
 
 
+def _pf_dd(samp: np.ndarray) -> tuple[float, float]:
+    """PF and max drawdown % of one resampled equity path."""
+    gw = samp[samp > 0].sum()
+    gl = abs(samp[samp <= 0].sum())
+    pf = (gw / gl) if gl > 0 else np.inf
+    eq = 10000.0 + np.cumsum(samp)
+    peak = np.maximum.accumulate(eq)
+    dd = ((peak - eq) / peak * 100).max()
+    return float(pf), float(dd)
+
+
 def bootstrap_pf(pnl: np.ndarray, n: int = 500, seed: int = 0,
-                 pct: float = 5.0) -> dict:
+                 pct: float = 5.0, cluster=None) -> dict:
     """Resample trades with replacement. Kills strategies carried by a lucky
     sequence: if the 5th percentile PF is under 1.0, the result is not robust
-    to the order and selection of trades that happened to occur."""
+    to the order and selection of trades that happened to occur.
+
+    cluster: PASS THIS WHENEVER THE TRADES ARE POOLED ACROSS INSTRUMENTS.
+    Resampling individual trades iid breaks the same-morning correlation and
+    understates the spread, so the 5th percentile comes out too high and the
+    gate is too easy. With a cluster label the resampling is by DAY BLOCK: whole
+    days are drawn with replacement and their trades stay together. Measured on
+    a 1000-day x 4-instrument fixture: pf_p05 0.921 iid vs 0.870 blocked.
+
+    Same correction as pval_from_trades and deflated_sharpe. Found 13 Sep 2026.
+    """
     pnl = np.asarray(pnl, dtype=float)
     if len(pnl) < 10:
-        return {"pf_p05": 0.0, "pf_median": 0.0, "dd_p95": 100.0, "n_boot": 0}
+        return {"pf_p05": 0.0, "pf_median": 0.0, "dd_p95": 100.0, "n_boot": 0,
+                "n_blocks": None}
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(pnl), size=(n, len(pnl)))
-    samp = pnl[idx]
-    gw = np.where(samp > 0, samp, 0).sum(axis=1)
-    gl = np.abs(np.where(samp <= 0, samp, 0).sum(axis=1))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        pf = np.where(gl > 0, gw / gl, np.inf)
-    eq = 10000.0 + np.cumsum(samp, axis=1)
-    peak = np.maximum.accumulate(eq, axis=1)
-    dd = ((peak - eq) / peak * 100).max(axis=1)
+    pf = np.empty(n)
+    dd = np.empty(n)
+    n_blocks = None
+    if cluster is not None:
+        blocks = cluster_blocks(pnl, cluster)
+        n_blocks = len(blocks)
+        if n_blocks < 5:
+            return {"pf_p05": 0.0, "pf_median": 0.0, "dd_p95": 100.0,
+                    "n_boot": 0, "n_blocks": n_blocks}
+        bidx = rng.integers(0, n_blocks, size=(n, n_blocks))
+        for k in range(n):
+            pf[k], dd[k] = _pf_dd(np.concatenate([blocks[j] for j in bidx[k]]))
+    else:
+        idx = rng.integers(0, len(pnl), size=(n, len(pnl)))
+        for k in range(n):
+            pf[k], dd[k] = _pf_dd(pnl[idx[k]])
     finite = pf[np.isfinite(pf)]
     if len(finite) == 0:
         finite = np.array([np.inf])
@@ -263,6 +328,7 @@ def bootstrap_pf(pnl: np.ndarray, n: int = 500, seed: int = 0,
         "pf_median": round(float(np.percentile(finite, 50)), 3),
         "dd_p95": round(float(np.percentile(dd, 95)), 1),
         "n_boot": int(n),
+        "n_blocks": n_blocks,
     }
 
 

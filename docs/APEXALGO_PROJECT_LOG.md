@@ -182,7 +182,11 @@ take oversized trades that blow the risk budget.
 
 ---
 
-## PHASE 5 — Extending the strategy search (80 tested, 3 survivors)
+## PHASE 5 — Extending the strategy search (80 tested, 3 selected)
+
+*(Heading corrected 13 September 2026: they were selected, not survivors. On the corrected
+engine none of the three clears the bar. The 80 is also batches 1-7 only; batch 8's 24-cell
+grid was never counted. See Phase 17.)*
 *(1-3 July 2026)*
 
 With the two ORB survivors already live, I kept running new ideas through the honest engine
@@ -375,7 +379,38 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 12 September 2026)
+## WHERE THINGS STAND (as of 13 September 2026)
+
+- **THE HEADLINE (Phase 17): the first honest campaign on a corrected engine returned 0 survivors
+  from 730 configs, and a cost decomposition rules out both an engine artefact and an edge hiding
+  under the costs.** 697 died at `profit_factor`. Median PF 0.576, best 1.011, negative per-trade
+  Sharpe on 717 of 718. With every cost removed, profit factors sit at 1.004-1.070, which is what a
+  coin flip returns. There is nothing underneath. **Project total: 834 strategies tested, 857
+  hypotheses counting re-tests, 0 validated edges.**
+- **Four more defects (Bugs 13-16), all in the research package, three of them the previous day's
+  bugs surviving in code that was never checked.** The walk-forward gate still split by row count;
+  the day-clustering fix had reached only `pval_from_trades` and not `bootstrap_pf` or
+  `deflated_sharpe`, both permissive; `DATA_START` was wrong by eight weeks and `sync` could never
+  repair it; `data_tag` was a constant so the trial counter froze.
+- **`DATA_START` corrected: real Oanda bid/ask history for NAS100, SPX500 and US30 begins
+  2012-02-29, not 2012-01-03.** Eight weeks of backfill, not eight years. Phase 16's "before 2012"
+  figure is superseded. US2000 (2014-01-02) and XAU (2006-03-20) are clean. In-session zero-spread
+  is now 0.00% on all five instruments across all fifteen years.
+- **`PRIOR_TRIALS` is 117, not 80.** Batch 8's 24-cell grid had never been counted. The
+  deflated-Sharpe bar had been set from an undercounted denominator every time it was used.
+- **Guessed execution costs are now a gate, not a footnote** (`gate_costs_measured`, runs first).
+  This drops `eu_index` and `apac_index` and **defers DE30 and JP225**, which were meant to be the
+  independent test of the ORB idea. Measure their slippage and financing off real candles, then test.
+- **The research holdout was NOT opened by this campaign** and `holdout_audit.jsonl` is untouched.
+  It still stands at two looks, both on defective engines.
+- **OPEN, and not known: `nas_orb`'s 1.202 does not fit its own family's distribution.** This
+  campaign's `session_orb` tops out at 0.707 with a median of 0.559. Not a contradiction (different
+  instruments, dates, and one is a selected survivor), but unexplained, and `nas_orb` is the only
+  live evidence source in the project.
+- **Phrasing correction: "80 tested, 3 survived" is wrong wherever it appears in these docs.** It is
+  80 tested, 3 *selected*, 0 survived.
+
+### As of 12 September 2026
 
 - Infrastructure done and hardened: multi-account isolation, universal risk gates, request timeouts,
   manager watchdog, dashboard and wallpaper on HTTPS, token rotated.
@@ -1464,7 +1499,8 @@ to be thrown away.
 
 Also added `DATA_START` per instrument and `assert_real_quotes()`, which raises rather than warns,
 after finding that Oanda's index CFD history before 2012 is backfilled from an index feed with
-bid == ask == mid. Eight years of zero-spread candles. Syncing the full history and running a
+bid == ask == mid. Eight years of zero-spread candles. **(Superseded 13 September 2026: the boundary
+is 2012-02-29 and the block is eight weeks, not eight years. See Phase 17, Bug 15.)** Syncing the full history and running a
 campaign on it would have produced beautifully validated strategies built on free fills, with
 nothing in the output to reveal it.
 
@@ -1473,6 +1509,149 @@ synthetic data. On the corrected engine it still clears all ten gates, but its p
 from 2.538 / 3.06 / 3.588 to **1.654 / 1.789 / 1.800**. A deliberately-inserted, known-to-exist edge
 scores 1.8. `nas_orb` was claiming 1.59 on real market data.
 
+*(The control clears **eleven** gates as of 13 September 2026: `costs_measured` was added. Its
+figures are unchanged and it still passes the stricter clustered `bootstrap` and `deflated_sharpe`.
+See Phase 17, Bug 14.)*
+
+---
+
+## PHASE 17 — Four more defects, and the first honest campaign
+*(13 September 2026)*
+
+**What I set out to do:** write down the `SPLIT_DATE` and trial-count decisions, sync fresh data,
+run a campaign. Three lines. Four defects turned up first, and **three of the four were the same
+mistake as something fixed the day before, sitting in a place that was not checked.**
+
+### Bug 13 — the walk-forward gate still split by row count
+
+Phase 16 corrected the train/holdout split from `int(len(df) * 0.75)` to a fixed `SPLIT_DATE`, and
+that fix landed in `load()` and `unlock_holdout()`. `gate_walk_forward` was never looked at. It
+still did `size = len(d) // (n + 1)` per instrument and then pooled window `w` across the family, so
+NAS100 (2012) and US2000 (2014) had their window 3 in different years and were being summed as one
+period. On a fixture the old cut put window 3 at **2015-09-23 for the long instrument and 2018-09-25
+for the short one**. Windows are calendar spans now and `wf_edges` is recorded on every result.
+
+### Bug 14 — the day-clustering fix reached only one of three places
+
+Phase 16's headline statistical fix was clustering p-values by day, the 11.8x one. `bootstrap_pf`
+and `deflated_sharpe` consume the same pooled trades, make the same independence assumption, and
+were not touched. **Both erred permissive**, which is the direction that matters.
+
+Deflated Sharpe uses `n = len(pnl)` and `v = 1/n`, so four indices firing off one 09:30 open inflate
+the observation count fourfold, halving the noise bar and doubling the z-score at the same time. On
+a 1000-day x 4-instrument fixture, on an identical Sharpe: unclustered gives a bar of 0.0531 and
+DSR 1.0000, a **PASS**; clustered gives 0.1063 and 0.8296, a **FAIL**. Gate 9 is the single gate
+built to stop mass testing manufacturing survivors, and it was being handed four times the evidence
+that existed. Bootstrap was the same shape with a smaller effect, `pf_p05` 0.921 iid against 0.870
+by day block.
+
+Both take a `cluster` argument now. The unclustered path is bit-identical to the original across
+nine seed/size combinations, verified, so historical figures stay reproducible.
+
+### Bug 15 — `DATA_START` was wrong by eight weeks, and `sync` could never repair it
+
+Three instruments came back at 1.1% zero-spread after syncing from 2012-01-03. Scanning the **full
+files** instead of sampling found the backfill runs 2012-01-03 to 2012-02-28 and stops dead: 951 H1
+bars and 3,683-3,684 M15 bars on NAS100, SPX500 and US30, byte-identical boundaries across three
+separate instruments, median volume 55 against 786 on the real bars. **Real Oanda bid/ask history
+for the US index CFDs begins 2012-02-29.**
+
+> **This supersedes Phase 16**, which recorded the boundary as 2012 and described it as "eight years
+> of zero-spread candles". It is eight weeks, for three instruments. US2000 (2014-01-02) and XAU
+> (2006-03-20) scan completely clean.
+
+**The method is the lesson, not the date.** Phase 16's measurement sampled 2000 candles per era, and
+an eight-week block inside a fourteen-year file is invisible to that. Per-era sampling is exactly
+the kind of technique that gets reused without being re-examined.
+
+Two isolated zero-spread M15 bars survive past the boundary, both outside every cash session used
+here. Two bars in 341,000. **Left in deliberately:** stripping interior rows would break the bar
+sequence every rolling indicator depends on.
+
+Moving `DATA_START` forward repaired nothing, because `sync()` only refetched when a cached file
+started *later* than requested. The synthetic prefix therefore survived every resync and the file
+failed the quote check permanently. Confirmed by test before patching rather than assumed.
+
+### Bug 16 — `data_tag` was a constant, so the trial counter froze
+
+`data_tag` was `f"{data_dir}@{sorted(frames)[0][1]}"`, which evaluates to the constant string
+`data@H1`. `config_hash` could not see `SPLIT_DATE`, the date range, or which instruments loaded, so
+a resync produced identical hashes, `drop_duplicates(keep="last")` overwrote the old rows, and the
+cumulative trial count never moved. The arithmetic was `prior_rows + len(cfgs)`, which double-counts
+the first rerun and then freezes. Fingerprinted and hash-set based now, verified across three runs.
+
+### Also: `sync.py` could not do what the protocol told it to
+
+The written protocol said "sync with `start=None`". There was **no such path**. `--start` defaulted
+to `2015-01-01` and an empty string produced the literal `"T00:00:00Z"`. Following the protocol
+would have silently discarded 2012-2014 for every index and 2006-2014 for gold.
+`assert_real_quotes()` also ran *before* `df.to_parquet`, so a failure binned the fetched candles and
+killed every instrument later in the loop. The write-first fix earned itself back on the first real
+sync: six files failed the check and 2.28M bars survived.
+
+### The decisions, recorded before anything ran
+
+- **`SPLIT_DATE` stays 2022-01-01.** Nothing had been run against it, so there was no result to fit
+  it to. Ten years in, 4.7 out. It keeps March 2020 inside the studied sample, because a one-month
+  volatility outlier landing in a one-shot holdout would dominate the holdout PF of every breakout
+  config ever tested. The strongest reason is the fourth: every alternative date requires reasoning
+  about what the post-2022 data contains, and that reasoning is a soft look at the holdout.
+- **`PRIOR_TRIALS = 117`.** Batch 8 was recorded in the backtest log as "re-sizing of batch 7" with
+  no number. It was 3 instruments x 2 rr levels x 4 risk levels = **24 grid cells**. So the honest
+  prior is 80 + 24 + 13, not 80. All 24 counted even though PF is invariant under risk scaling,
+  because selection ran across all 24 rows on drawdown. Sensitivity neighbours excluded and recorded
+  as excluded: they can only reject a config, never be selected as one.
+- **Guessed execution costs became a gate.** Slippage and financing are measured for five
+  instruments and estimated for thirteen, and `costs_estimated=True` was a bracket in a print
+  statement. `gate_costs_measured` runs first and refuses. That drops `eu_index` and `apac_index`
+  (730 configs instead of 1460) and **defers DE30 and JP225**, which were meant to be the
+  independent test of the ORB idea. Testing them on a guessed spread measures the guess.
+
+### The campaign
+
+730 configs, 72.5 minutes, `data_tag data@split=2022-01-01@d850cab9`. **Zero survivors.** 697 died
+at `profit_factor`, so gates 5 through 11 got no exercise at all. **The holdout was not opened and
+its audit file is untouched.**
+
+Zero survivors is worth nothing on its own, which is the part that nearly went unexamined: it is
+also what a broken engine produces and what a broken universe produces, and both had already
+happened that week. The denominator is where the information is. Median PF **0.576**, best **1.011**,
+and a **negative per-trade Sharpe on 717 of 718 configs**. That is too uniform and too bad: a
+zero-edge strategy paying real costs should land near 0.90-0.98.
+
+`cost_decomposition.py` re-runs one config per entry with each cost component switched off, ending
+with a `mid` column that has zero spread, zero slippage and zero financing. On the real files `mid`
+comes back at **1.004, 1.070 and 1.010** across NAS100 M15, NAS100 H1 and XAU H1. Cost as a share of
+risk is 30.6% / 14.8% / 7.4%, which explains the whole H1-beats-M15 pattern.
+
+**Two conclusions, and the second matters more.** The engine is clean: `mid` near 1.0 is what a coin
+flip returns, so zero-cost strategies are not losing money on price movement and the 730 results
+stand. But **there is no edge underneath the costs either** — if cost were burying a real edge, `mid`
+would sit at 1.3 and `full` would be scraping 1.05. XAU H1 already pays only 7.4% and still cannot
+clear 1.0 on most entries. **Cutting a 30% drag to 7% on a strategy with no raw edge just loses
+money more slowly. "Trade H1 instead" is not a conclusion this supports.**
+
+**Recorded because it nearly went the other way.** The first version of the decomposition returned a
+confident "NOT COSTS, the campaign is void" verdict. The fixture was building bars with the high
+below the open, which is an impossible candle. It was caught because a 169% cost-to-R ratio was
+obviously nonsense. **A diagnostic needs its own sanity check as much as the thing it diagnoses.**
+
+### The open question this created
+
+`nas_orb` measured PF **1.202** on corrected engine v3. Here `session_orb` tops out at **0.707**
+across a pooled family with a median of 0.559. The instrument sets and date ranges differ, and 1.202
+was the survivor of a selection over 80 candidates while 0.707 is an unselected maximum, so it is
+not a contradiction. But `nas_orb` is the only uncontaminated live evidence source in the project
+and its number sits well outside the distribution its own family produces. **The reason is not
+known.** It needs resolving before 25-30 live trades accumulate and get read as meaningful.
+
+### A phrasing correction that runs through these docs
+
+**"80 tested, 3 survived" is wrong, and appears in several places above.** It is 80 tested, 3
+**selected**, and 0 survived. `nas_orb` at 1.202 against a 1.25 bar is a marginal failure kept
+running as a live experiment, not a pass. Historical entries are left as written; this is the
+correction.
+
 ---
 
 ## KEY PRINCIPLES (the things that kept me honest)
@@ -1480,8 +1659,9 @@ scores 1.8. `nas_orb` was claiming 1.59 on real market data.
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 0 survivors from 80, once the engine was correct, is the
-   system working rather than a failure of it.
+4. Most strategies fail honest testing. 0 survivors from 834 tested, once the engine was correct,
+   is the system working rather than a failure of it. (Was "0 from 80" before the Phase 17 campaign
+   added 730 and batch 8's uncounted 24 came to light.)
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.
@@ -1491,8 +1671,48 @@ scores 1.8. `nas_orb` was claiming 1.59 on real market data.
    population look exactly like a structural bias.
 9. **A defect can suppress results as easily as inflate them.** Do not assume the direction any more
    than the magnitude.
+10. **A fix applied in one place is not the bug fixed.** Three of the four defects in Phase 17 were
+    the previous day's bugs surviving in code that was never checked. After fixing a class of error,
+    grep for the pattern rather than the symptom.
+11. **Sampling cannot see a short boundary.** Eight weeks of synthetic data hid inside a fourteen-year
+    file from a per-era sample of 2000 candles. Scan the whole file when the answer is a boundary.
+12. **A diagnostic needs its own sanity check.** The cost decomposition's first run declared an
+    entire campaign void, off a fixture that built candles with the high below the open.
+13. **Zero survivors is not self-validating.** It is also what a broken engine and a broken universe
+    produce. Read the denominator: the distribution of the failures is the evidence, not the count.
+14. **Cheaper execution only helps if there is an edge to uncover.** Removing every cost left profit
+    factors at ~1.0, which is what a coin flip returns.
 
 ## REMAINING / FUTURE
+
+**As of 13 September 2026, the top item is an unexplained number.** `nas_orb` measured PF 1.202 on
+engine v3, while the Phase 17 campaign puts `session_orb` at a 0.559 median and a 0.707 maximum
+across a pooled family. Different instruments, different dates, and one is a selected survivor, so
+it is not a contradiction. But it is the only strategy with live money attached and its figure sits
+outside the distribution its own family produces. **Resolve this before 25-30 live trades accumulate
+and get read as meaningful.**
+
+Also now outstanding from Phase 17:
+
+- **Measure DE30 and JP225 execution costs off real candles** and add them to `STOP_SLIPPAGE` and
+  `FIN_PER_UNIT_NIGHT`, then run the probe on their history and set their `DATA_START`. They are the
+  independent test of the ORB idea and `gate_costs_measured` correctly refuses them until this is
+  done. Note each would also be a family of one, which defeats the pooling the design exists for.
+- **`apexalgo_us_risk_sweep.ipynb` has `RUN_HOLDOUT=True` in cell 14.** Every Run All burns a
+  holdout look. It needs the same guard the v3 notebook got.
+- **`UNIT_CAP` in `data.py` is dead config.** `discover.py` hardcodes `unit_cap=100` for every
+  instrument. At £15 flat risk the cap never binds, so it is inert, but it reads as live.
+- **The research engine has no margin model.** The notebook engine had none until Phase 13, where
+  adding one cut backtested profit by 44%. At £15 flat risk margin does not bind, so Phase 17 is
+  unaffected, but no survivor could be sized up without it.
+- **`metals` is a family of one.** 365 of the 730 configs were single-instrument XAU evidence, and
+  `gate_sizeability` passes a one-instrument family trivially because of `min(2, len(per))`. Either
+  accept it as weaker evidence or make the gate say so.
+
+**Superseded 13 September 2026: the paragraph below said the top item was a decision about clean
+in-sample data.** The Phase 17 campaign ran on train+validation with the holdout shut, and returned
+0 from 730, so option 2 has now been exercised once and returned nothing. The three options are kept
+as written because the decision they describe is still live.
 
 **As of 12 September 2026, the top item is a decision, not a task.** The holdout is spent and
 train+validation has driven three engine revisions, so there is no clean in-sample data left. The
@@ -1508,6 +1728,10 @@ three honest options:
 Do **not** adjust `target_r`, `risk_pct` or the stop to get `nas_orb` over 1.25.
 
 Also outstanding: re-validate or retire `dow_orb`, which has never run on engine v3.
+
+*(Note as of 13 September 2026: option 2, "go back to strategy search with the corrected
+engine", was exercised. 730 configs, 0 survivors, and the cost decomposition says there is no
+edge under the costs to find. Broadening the search is not obviously the next move.)*
 
 Older items below, some now closed by the above.
 

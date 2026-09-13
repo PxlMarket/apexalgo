@@ -6,6 +6,7 @@ the denominator is what keeps this honest. A funnel that only stores survivors
 is a fishing report.
 
 Gate order:
+  0  costs_measured    are the execution costs measured or guessed
   1  min_trades        statistical floor
   1b concentration     is PF an estimate or a handful of lucky trades
   2  sizeability       does it trade at the real account size and min_units
@@ -51,9 +52,11 @@ class Gates:
     dsr_min: float = 0.95
     fdr_q: float = 0.10
     min_trades_per_instrument: int = 10
+    require_measured_costs: bool = True   # see gate_costs_measured
 
 
-GATE_ORDER = ["min_trades", "concentration", "sizeability", "profit_factor", "max_drawdown",
+GATE_ORDER = ["costs_measured", "min_trades", "concentration", "sizeability",
+              "profit_factor", "max_drawdown",
               "walk_forward", "consistency", "sensitivity", "bootstrap",
               "deflated_sharpe", "fdr"]
 
@@ -104,6 +107,30 @@ def run_pooled(cfg: dict, frames: dict, specs: dict, sizing: SizingSpec,
 # --------------------------------------------------------------------------
 # Individual gates
 # --------------------------------------------------------------------------
+def gate_costs_measured(res, g):
+    """Are the execution costs MEASURED, or guessed?
+
+    STOP_SLIPPAGE and FIN_PER_UNIT_NIGHT are measured for five instruments:
+    NAS100, SPX500, US30, US2000, XAU. Everything else falls back to
+    estimate_slippage() at 1.5x the median spread and a flat ~6%/yr carry. Those
+    are crude by design and the design was to FLAG them, not to gate on them.
+
+    Flagging is not enough. A survivor priced off a guessed spread is not
+    evidence about the market, it is evidence about the guess, and the flag is a
+    bracket in a print statement that nobody reads three months later. This
+    gate refuses the config instead.
+
+    The cost: DE30 and JP225 are the natural independent test of the ORB idea
+    and this defers them. Measure their spread and overnight financing from real
+    candles, add them to STOP_SLIPPAGE and FIN_PER_UNIT_NIGHT, then test them.
+    Added 13 September 2026.
+    """
+    est = bool(res["meta"].get("costs_estimated", False))
+    if not g.require_measured_costs:
+        return True, {"costs_estimated": est, "enforced": False}
+    return (not est), {"costs_estimated": est, "enforced": True}
+
+
 def gate_min_trades(res, g):
     return res["stats"]["trades"] >= g.min_trades, {}
 
@@ -153,15 +180,26 @@ def gate_walk_forward(res, g, ctx):
     wins = 0
     details = []
     pooled_windows = [[] for _ in range(n)]
-    for inst in FAMILIES[res["cfg"]["family"]]:
-        key = (inst, res["cfg"]["gran"])
-        if key not in frames:
-            continue
-        d = frames[key]
-        size = len(d) // (n + 1)
+
+    # WINDOWS ARE CALENDAR SPANS, NOT ROW COUNTS. `len(d) // (n+1)` cut each
+    # instrument by its own bar count, so window w meant 2016 for NAS100 (2012
+    # start) and 2018 for US2000 (2014 start), and pooling window w across the
+    # family summed unrelated periods. Identical defect to the train/holdout
+    # row-fraction split fixed on 12 Sep. Fixed 13 Sep 2026.
+    fam = [(i, frames[(i, res["cfg"]["gran"])]) for i in FAMILIES[res["cfg"]["family"]]
+           if (i, res["cfg"]["gran"]) in frames]
+    if not fam:
+        return False, {"wf_windows_positive": 0, "wf_pnl": [], "wf_edges": []}
+    t0 = min(d.time.min() for _, d in fam)
+    t1 = max(d.time.max() for _, d in fam)
+    # n+1 equal spans over the pooled train+validation calendar; spans 1..n are
+    # tested, span 0 is skipped, matching the original fit/test structure.
+    edges = pd.date_range(t0, t1, periods=n + 2)
+    for inst, d in fam:
         spec, _ = specs[inst]
         for w in range(n):
-            seg = d.iloc[(w + 1) * size:(w + 2) * size].reset_index(drop=True)
+            lo, hi = edges[w + 1], edges[w + 2]
+            seg = d[(d.time >= lo) & (d.time < hi)].reset_index(drop=True)
             if len(seg) < 50:
                 continue
             tr = simulate(seg, strat, res["cfg"]["params"], spec, sizing,
@@ -177,7 +215,9 @@ def gate_walk_forward(res, g, ctx):
         details.append(round(tot, 2))
         if tot > 0:
             wins += 1
-    return wins >= g.wf_min_pass, {"wf_windows_positive": wins, "wf_pnl": details}
+    return wins >= g.wf_min_pass, {
+        "wf_windows_positive": wins, "wf_pnl": details,
+        "wf_edges": [str(e.date()) for e in edges[1:]]}
 
 
 def gate_consistency(res, g, ctx):
@@ -224,12 +264,22 @@ def gate_sensitivity(res, g, ctx):
 
 
 def gate_bootstrap(res, g):
-    b = bootstrap_pf(res["trades"]["pnl"].values, n=g.boot_n, seed=17)
+    """CLUSTERED BY DAY. Whole days are resampled, their trades stay together.
+    Resampling individual trades treats four indices firing on one 09:30 open as
+    four independent draws, which understates the spread and makes the 5th
+    percentile too high. Same correction as the p-value. Added 13 Sep 2026."""
+    b = bootstrap_pf(res["trades"]["pnl"].values, n=g.boot_n, seed=17,
+                     cluster=res["trades"]["close_time"])
     return b["pf_p05"] > g.boot_pf_p05, b
 
 
 def gate_deflated_sharpe(res, g, ctx):
-    d = deflated_sharpe(res["trades"]["pnl"].values, n_trials=ctx["n_trials"])
+    """CLUSTERED BY DAY. n_obs is days, not pooled trades. Unclustered, the
+    noise bar comes out at half its true value and the z-score at twice, both
+    permissive: measured 0.0531 vs 0.1063 and dsr 1.0 vs 0.83 on the same
+    Sharpe. Added 13 Sep 2026."""
+    d = deflated_sharpe(res["trades"]["pnl"].values, n_trials=ctx["n_trials"],
+                        cluster=res["trades"]["close_time"])
     return bool(d.get("pass_")), d
 
 
@@ -266,6 +316,7 @@ def evaluate(cfg: dict, ctx: dict, g: Gates) -> dict:
             trades, abs(s["avg_loss"]) if s.get("avg_loss") else 1.0)
 
     checks = [
+        ("costs_measured", lambda: gate_costs_measured(res, g)),
         ("min_trades", lambda: gate_min_trades(res, g)),
         ("concentration", lambda: gate_concentration(res, g)),
         ("sizeability", lambda: gate_sizeability(res, g)),

@@ -13,12 +13,28 @@ CALENDAR DATE. Pooled, that means one instrument contributing 2023 to training
 while another treats 2023 as holdout, and an IS/OOS comparison that does not
 mean anything. A fixed date is the same boundary for everything.
 
-PRE-2012 INDEX HISTORY IS SYNTHETIC. Oanda backfilled index CFDs from an index
+EARLY INDEX HISTORY IS SYNTHETIC. Oanda backfilled index CFDs from an index
 feed before it carried real quotes, so bid == ask == mid and the spread is zero.
 Backtesting on it gives free fills. `DATA_START` is per instrument for that
 reason, and `assert_real_quotes()` turns the problem into a loud failure instead
-of a silent one. Measured 12 September 2026 by sampling zero-spread share per
-era; see docs/BACKTEST_LOG.md.
+of a silent one.
+
+The boundary was measured twice. On 12 September 2026 by sampling zero-spread
+share per era, which put it at 2012-01-03. That was WRONG: the sample of 2000
+candles per era could not see an eight-week block inside a fourteen-year file.
+On 13 September 2026 the full files were scanned instead, and NAS100, SPX500 and
+US30 each carry a backfilled block running 2012-01-03 to 2012-02-28 (951 H1 bars
+and 3,683-3,684 M15 bars, byte-identical boundaries across all three, median
+volume 55 against 786 on real bars). Real quotes begin 2012-02-29.
+
+Two isolated zero-spread M15 bars survive past that boundary, 2012-06-06 08:15
+and 2012-09-20 07:15 UTC, both outside every cash session used here. Two bars in
+341,000 is 0.0006%, far under max_zero_pct, and they are deliberately LEFT IN
+PLACE: stripping individual rows would break the bar sequence that every rolling
+indicator depends on.
+
+US2000 (from 2014-01-02) and XAU (from 2006-03-20) scan completely clean.
+See zero_spread_probe.py and docs/BACKTEST_LOG.md.
 """
 from __future__ import annotations
 
@@ -69,12 +85,20 @@ UNIVERSE = [i for v in FAMILIES.values() for i in v]
 # candles exist but are backfilled mid prices with a zero spread. Verified by
 # sampling the zero-spread share of 2000 candles per era.
 DATA_START = {
-    "NAS100_USD": "2012-01-03T00:00:00Z", "SPX500_USD": "2012-01-03T00:00:00Z",
-    "US30_USD":   "2012-01-03T00:00:00Z", "US2000_USD": "2014-01-02T00:00:00Z",
+    # Scanned in full 13 Sep 2026. The US index feed switches from backfill to
+    # real quotes on 2012-02-29; 2012-01-03 was a sampling artefact.
+    "NAS100_USD": "2012-02-29T00:00:00Z", "SPX500_USD": "2012-02-29T00:00:00Z",
+    "US30_USD":   "2012-02-29T00:00:00Z", "US2000_USD": "2014-01-02T00:00:00Z",
+    # DE30 and JP225 have NOT been scanned. They almost certainly share the US
+    # feed's boundary but nobody has checked, so they keep the strict default
+    # and will trip assert_real_quotes until someone runs the probe on them.
     "DE30_EUR":   "2012-01-03T00:00:00Z", "JP225_USD":  "2012-01-03T00:00:00Z",
     "XAU_USD":    "2006-03-20T00:00:00Z",
 }
-DATA_START_DEFAULT = "2012-01-03T00:00:00Z"   # unverified instruments: be strict
+# Unverified instruments: be strict. Deliberately left at 2012-01-03, which is
+# now KNOWN to be too early for the US index feed. That is the point: a new
+# instrument trips the check and gets probed rather than quietly trusted.
+DATA_START_DEFAULT = "2012-01-03T00:00:00Z"
 
 
 def start_for(instrument: str) -> str:
@@ -250,6 +274,25 @@ class DataStore:
                             print(f"  {inst} {gran}: file starts {old.time.min().date()}, "
                                   f"asked for {start[:10]} - refetching in full")
                         old = None
+                    else:
+                        # A cached file can also start EARLIER than the verified
+                        # real-quote date, which happened when DATA_START moved
+                        # from 2012-01-03 to 2012-02-29 on 13 Sep 2026. The
+                        # check above only caught files that start too LATE, so
+                        # the stale synthetic prefix survived every resync and
+                        # the file failed assert_real_quotes forever. Trimming a
+                        # contiguous prefix is safe: it is the same operation as
+                        # having fetched from the later date in the first place,
+                        # and unlike dropping interior rows it leaves the bar
+                        # sequence intact for rolling indicators.
+                        pre = int((old.time < pd.Timestamp(start)).sum())
+                        if pre:
+                            if verbose:
+                                print(f"  {inst} {gran}: dropping {pre:,} cached bars "
+                                      f"before the verified start {start[:10]}")
+                            old = old[old.time >= pd.Timestamp(start)].reset_index(drop=True)
+                            if old.empty:
+                                old = None
                 if old is not None:
                     last = old.time.max()
                     frm = (last + pd.Timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -268,9 +311,19 @@ class DataStore:
                     if df.empty:
                         report[(inst, gran)] = ("EMPTY", 0)
                         continue
-                if check_quotes and len(df):
-                    assert_real_quotes(df, inst)
+                # Write BEFORE checking. A failed quote check used to raise out
+                # of the whole sync, discarding the fetched candles AND killing
+                # every instrument later in the loop. load() refuses synthetic
+                # data anyway, so keeping the file on disk costs nothing.
                 df.to_parquet(p, index=False)
+                if check_quotes and len(df):
+                    try:
+                        assert_real_quotes(df, inst)
+                    except RuntimeError as e:
+                        if verbose:
+                            print(f"  !! {inst} {gran}: {e}")
+                        report[(inst, gran)] = ("SYNTHETIC", len(df))
+                        continue
                 report[(inst, gran)] = ("ok", len(df))
         return report
 

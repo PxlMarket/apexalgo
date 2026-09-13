@@ -26,15 +26,27 @@ used to check robustness, never to pick the best-looking variant.
 | 5 | Jun 2026 | Regime-aware custom (dollar>gold lead-lag, vol-fade, turn-of-month, gap-continuation, vol-scaled ORB) | XAU, NAS, SPX, EUR | 9 | 0 | apexalgo_custom_strategies.ipynb |
 | 6 | Jun 2026 | Momentum, multi-instrument (London ORB, prior-day break, acceleration, pullback-in-trend) | NAS, SPX, XAU, EUR | 16 | 0 | apexalgo_momentum_batch.ipynb |
 | 7 | Jun 2026 | US-index NY-open expansion (US30, US2000 + volume filter) | NAS, SPX, US30, US2000 | 8 | 0 at 1% risk (re-sized in batch 8) | apexalgo_us_index_batch.ipynb |
-| 8 | Jun 2026 | US-open risk sweep (Dow/Russell/SPX across risk + target) | US30, SPX, US2000 | re-sizing of batch 7 | 1: `dow_orb` (rr5, 0.25% risk, low-confidence) | apexalgo_us_risk_sweep.ipynb |
+| 8 | Jun 2026 | US-open risk sweep (Dow/Russell/SPX across risk + target) | US30, SPX, US2000 | **24** (3 instruments x 2 rr x 4 risk levels; recorded as "re-sizing of batch 7" with no count until 13 Sep 2026) | 1: `dow_orb` (rr5, 0.25% risk, low-confidence) | apexalgo_us_risk_sweep.ipynb |
 | 9 | Sep 2026 | **Engine correction re-test.** Batches 1-8 ran on an engine with four defects, all predating survivor selection. Batch 1 re-run on the corrected engine v3. | NAS, SPX | 13 re-run | **0** | apexalgo_strategy_suite_v3.ipynb |
+| 10 | 13 Sep 2026 | **First campaign on the corrected research package.** Pooled funnel, 11 gates, no parameter grid. `us_index` + `metals` only: the other 13 instruments have estimated rather than measured execution costs and are refused by `gate_costs_measured`. | NAS, SPX, US30, US2000, XAU | **730** | **0** | `apexalgo_research/`, `data_tag data@split=2022-01-01@d850cab9` |
 
 Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipynb
 
 ## Running total
 
-**Strategies tested: 80** (across 8 batches). **Re-tested on the corrected engine: 13** (batch 9).
+**Strategies tested: 834.** 104 in the notebooks (batches 1-8, including batch 8's 24-cell grid
+which went uncounted until 13 September 2026) plus 730 in the first research-package campaign
+(batch 10). **Re-tested on the corrected engine: 13** (batch 9).
 **Survivors: 0**
+
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 857** (117 notebook-era, which is
+80 + 24 + 13, plus 740 on record in `results.parquet`, which is the 730-config campaign plus 10
+smoke-test configs). Sensitivity neighbours are deliberately excluded from the count: they can only
+reject a config, never be selected as one, so they carry no selection risk.
+
+> The figure "80 tested" appears throughout the earlier entries in this log and in the other docs.
+> It was always batches 1-7 only. It is not wrong as a description of those batches, but it is not
+> the project's trial count and never was. See batch 8 above.
 
 On the corrected engine v3 neither of the two high-confidence survivors clears the bar, and
 `dow_orb` has not been re-tested at all. Full detail in "Engine correction and re-test" below.
@@ -340,6 +352,217 @@ Worth recording what the funnel's own positive control does on the corrected eng
 guaranteed, deliberately-inserted ORB edge still clears all ten gates, but its profit factor fell
 from 2.538 / 3.06 / 3.588 to **1.654 / 1.789 / 1.800**. A real edge, known to exist because it was
 put there on purpose, comes in at 1.8. `nas_orb` was claiming 1.59 on live market data.
+
+*(The control now clears **eleven** gates: `costs_measured` was added on 13 September 2026. Its
+figures are unchanged, and it still passes the stricter clustered versions of `bootstrap` and
+`deflated_sharpe` described below.)*
+
+## Four more defects, and the first honest campaign (13 September 2026)
+
+Three of the four are the same mistake as something already fixed, sitting in a place that was not
+checked. **A fix applied in one place is not the bug fixed.**
+
+### Bug 13 — the walk-forward gate still split by row count
+
+The 12 September fix corrected `load()` and `unlock_holdout()`. `gate_walk_forward` was not looked
+at and still did `size = len(d) // (n + 1)` per instrument, then pooled window `w` across the
+family. NAS100 starts 2012 and US2000 starts 2014, so their window 3 covered different years and
+were being summed as though they were the same period. Measured on a fixture: the old cut put
+window 3 at **2015-09-23 for the long instrument and 2018-09-25 for the short one**. Windows are
+calendar spans now, and `wf_edges` is recorded on every result so the dates are visible.
+
+### Bug 14 — the day-clustering fix reached only one of three places
+
+`pval_from_trades` was clustered on 12 September. `bootstrap_pf` and `deflated_sharpe` take the same
+pooled trades, make the same independence assumption, and were not touched. **Both erred permissive.**
+
+Deflated Sharpe uses `n = len(pnl)` and `v = 1/n`. Four indices firing off one 09:30 open inflate
+the observation count fourfold, which halves the noise bar and doubles the z-score simultaneously.
+On a 1000-day x 4-instrument fixture, the *same* Sharpe:
+
+| | n_obs | noise bar | DSR | gate 9 |
+|---|---|---|---|---|
+| unclustered | 4000 | 0.0531 | 1.0000 | **PASS** |
+| clustered by day | 1000 | 0.1063 | 0.8296 | **FAIL** |
+
+`bootstrap_pf` had the same shape and a smaller effect: `pf_p05` 0.921 resampling trades iid against
+0.870 resampling whole day blocks. Both now take a `cluster` argument. The unclustered path is
+bit-identical to the original across nine seed/size combinations, verified, so historical figures
+stay reproducible.
+
+`monte_carlo_dd_p95` has the same flaw. It is imported into `funnel.py` and never called, so it is
+not gated and was left alone.
+
+### Bug 15 — DATA_START was wrong by eight weeks, and sync could never repair it
+
+`assert_real_quotes` fired on NAS100, SPX500 and US30 at 1.1% zero-spread after syncing from
+2012-01-03. Scanning the **full files** rather than sampling:
+
+```
+first zero-spread bar   2012-01-03 11:00
+last zero-spread bar    2012-02-28 21:00
+2012: 15.7%             2013 onward: 0.00%
+951 H1 bars and 3,683-3,684 M15 bars per instrument
+median volume 55 on zero-spread bars vs 786 on real ones
+```
+
+Byte-identical boundaries across three separate instruments is a feed switchover, not
+microstructure. **Real Oanda bid/ask history for the US index CFDs begins 2012-02-29.**
+
+> **Supersedes the 12 September entry above**, which recorded the boundary as 2012 and described it
+> as "eight years of zero-spread candles". It is eight weeks, for three instruments. US2000
+> (2014-01-02) and XAU (2006-03-20) scan completely clean.
+
+**The method is the lesson, not the date.** The 12 September measurement sampled 2000 candles per
+era. An eight-week block inside a fourteen-year file is invisible to that, and per-era sampling is
+exactly the kind of technique that gets reused without being re-examined. Scan the whole file.
+
+Two isolated zero-spread M15 bars survive past the boundary, 2012-06-06 08:15 and 2012-09-20 07:15
+UTC, both outside every cash session used here. Two bars in 341,000 is 0.0006%. **Deliberately left
+in place:** stripping interior rows would break the bar sequence every rolling indicator depends on.
+
+Moving `DATA_START` forward repaired nothing, because `sync()` only refetched when a cached file
+started *later* than requested. The synthetic prefix survived every resync and the file failed the
+quote check permanently. Confirmed by test before patching. `sync()` now trims a stale prefix, which
+repaired all six affected files in seconds with no refetch.
+
+### Bug 16 — `data_tag` was a constant, so the trial counter froze
+
+`data_tag` was `f"{data_dir}@{sorted(frames)[0][1]}"`, which evaluates to the constant string
+`data@H1`. `config_hash` could not see `SPLIT_DATE`, the date range, or which instruments loaded, so
+a resync produced identical hashes, `drop_duplicates(keep="last")` overwrote the old rows, and the
+cumulative trial count never moved. The arithmetic was `prior_rows + len(cfgs)`, which double-counts
+the first rerun and then freezes. Now fingerprinted and hash-set based: idempotent on a rerun,
+additive after a resync, verified across three runs.
+
+### Also: `sync.py` could not do what the protocol told it to
+
+`--start` defaulted to `2015-01-01` and there was **no `start=None` path at all**; an empty string
+produced the literal `"T00:00:00Z"`. Following the written protocol would have silently discarded
+2012-2014 for every index and 2006-2014 for gold. Now `--start auto`, the default.
+`assert_real_quotes` also ran *before* `df.to_parquet`, so a failure discarded the fetched candles
+and killed every instrument later in the loop. It writes first now and reports `SYNTHETIC`. This
+earned itself back on the first real sync: six files failed the check and 2.28M bars survived.
+
+### Data as synced, 13 September 2026
+
+| instrument | gran | bars | verified real-quote start |
+|---|---|---|---|
+| NAS100_USD | M15 / H1 | 340,713 / 86,490 | 2012-02-29 |
+| SPX500_USD | M15 / H1 | 338,798 / 86,485 | 2012-02-29 |
+| US30_USD | M15 / H1 | 341,043 / 86,511 | 2012-02-29 |
+| US2000_USD | M15 / H1 | 294,114 / 73,901 | 2014-01-02 |
+| XAU_USD | M15 / H1 | 490,212 / 124,665 | 2006-03-20 |
+
+2,262,932 bars. **In-session zero-spread is 0.00% on all five across all fifteen years.**
+
+### The campaign
+
+Decisions recorded *before* the run, which is what makes them mean anything:
+
+- **`SPLIT_DATE` stays 2022-01-01.** Nothing had been run against it, so there was no result to fit
+  it to. Roughly 10 years in and 4.7 out, about 32% held back. It keeps March 2020 inside the
+  studied sample, which matters for a breakout strategy because a one-month volatility outlier in a
+  one-shot holdout would dominate its PF. The strongest reason is the fourth: every alternative date
+  requires reasoning about what the post-2022 data contains, and that is a soft look at the holdout.
+- **`PRIOR_TRIALS = 117`**, counted honestly for the first time. See Running total above.
+- **Guessed execution costs became a gate.** `gate_costs_measured` runs first and refuses any config
+  whose pool contains an instrument without measured slippage and financing. This drops `eu_index`
+  and `apac_index` (730 configs instead of 1460) and **defers DE30 and JP225**, which were meant to
+  be the independent test of the ORB idea. Testing them on a guessed spread measures the guess.
+
+```
+730 configs, 72.5 minutes, data_tag data@split=2022-01-01@d850cab9
+
+tested               730
+costs_measured       730   (-0)
+min_trades           708   (-22)
+concentration        697   (-11)
+sizeability          697   (-0)
+profit_factor          0   (-697)
+max_drawdown           0   (-0)
+...every later gate    0   (-0)
+
+SURVIVORS: 0
+```
+
+Gates 5 through 11 got **no exercise at all**. They are covered by `test_funnel_controls.py`, whose
+planted edge passes all of them, so they work; this campaign says nothing about them either way.
+
+**The holdout was not opened. `holdout_audit.jsonl` is untouched by this campaign.**
+
+### The denominator, which is where the information is
+
+740 rows on record (730 plus 10 from two smoke runs), 718 with a usable sample of >=100 trades.
+
+| | min | p25 | median | p75 | max |
+|---|---|---|---|---|---|
+| profit factor | 0.169 | 0.462 | **0.576** | 0.667 | **1.011** |
+
+`PF >= 1.25`: **0**. `PF >= 1.10`: **0**. `PF >= 1.00`: **1**. Per-trade Sharpe is **positive on 1
+of 718**, median −0.205. By granularity, H1 median 0.634 against M15 0.525, and every one of the top
+10 by PF is H1.
+
+Caveat on any per-family reading: `metals` is XAU alone, so **365 of the 730 configs were
+single-instrument evidence**, weaker than the pooled `us_index` half. `gate_sizeability` passes a
+one-instrument family trivially because of `min(2, len(per))`.
+
+### Why everything failed, measured rather than assumed
+
+Median PF 0.576 with 717 of 718 negative Sharpes is too uniform and too bad to accept at face value.
+A zero-edge strategy paying real costs should land near 0.90-0.98. Zero survivors is also what a
+broken engine produces and what a broken universe produces, and both had already happened this week.
+
+`cost_decomposition.py` re-runs one config per entry with each cost component switched off. The
+`mid` column has zero spread, zero slippage and zero financing, so the strategy is judged on price
+movement alone.
+
+| | entry | full | no_slip | no_fin | **mid** |
+|---|---|---|---|---|---|
+| NAS100 M15 | session_orb | 0.479 | 0.852 | 0.481 | **1.020** |
+| NAS100 M15 | donchian | 0.566 | 0.796 | 0.570 | **0.997** |
+| NAS100 M15 | rsi_fade | 0.208 | 0.544 | 0.210 | **1.013** |
+| NAS100 M15 | ibs | 0.198 | 0.519 | 0.200 | **1.008** |
+| NAS100 H1 | donchian | 0.767 | 0.885 | 0.788 | **1.044** |
+| NAS100 H1 | ema_cross | 0.765 | 0.907 | 0.782 | **1.085** |
+| XAU H1 | donchian | 0.789 | 0.817 | 0.791 | **1.110** |
+| XAU H1 | ema_cross | 0.833 | 0.871 | 0.837 | **1.183** |
+
+Cost as a share of the risk taken: **NAS100 M15 30.6%, NAS100 H1 14.8%, XAU H1 7.4%.** That explains
+the whole H1-beats-M15 pattern in the campaign.
+
+**Two conclusions, and the second matters more than the first.**
+
+1. **The engine is clean.** `mid` lands at 1.004 to 1.070, which is what a coin flip returns, so
+   zero-cost strategies are not losing money on price movement. The 730 results stand.
+2. **There is no edge underneath the costs either.** If execution cost were burying a real edge,
+   `mid` would sit at 1.3 or 1.5 and `full` would be scraping 1.05. It does not. XAU H1 already pays
+   only 7.4% and still cannot clear 1.0 on most entries. **Cutting a 30% drag to 7% on a strategy
+   with no raw edge just loses money more slowly. Do not read "trade H1 instead" out of this.**
+
+The only sign of raw predictive content anywhere in three runs is XAU H1 `donchian` at 1.110 and
+`ema_cross` at 1.183 **pre-cost**. Both fail the 1.25 bar before paying a penny, and both are the
+top of a ranking produced by looking, so neither is a candidate.
+
+Method caveat: `total_cost_pct_of_R` is computed from one config's stop distances and is indicative
+for that entry only. `rsi_fade` and `ibs` clearly run much tighter stops, given their trade counts
+and their PF of ~0.2.
+
+**Recorded because it nearly went the other way:** the first version of this decomposition returned
+a confident "NOT COSTS, the campaign is void" verdict. The fixture was building bars with the high
+below the open, which is an impossible candle. It was caught because a 169% cost-to-R ratio was
+obviously nonsense. Rebuilt with a proper intrabar path, the answer reversed. **A diagnostic needs
+its own sanity check as much as the thing it diagnoses.**
+
+### The open question this campaign created
+
+`nas_orb` measured PF **1.202** on corrected engine v3. In this campaign `session_orb` tops out at
+**0.707** across a pooled family with a median of 0.559. The instrument sets differ, the date ranges
+differ, and 1.202 was the survivor of a selection over 80 candidates while 0.707 is an unselected
+maximum, so this is not a contradiction. But `nas_orb` is the only uncontaminated live evidence
+source in the project and its number sits well outside the distribution its own family produces.
+**The reason is not known.** It needs resolving before 25-30 live trades accumulate and get read as
+meaningful.
 
 ## Notes on specific results worth remembering
 

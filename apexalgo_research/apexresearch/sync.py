@@ -20,10 +20,14 @@ from .data import DataStore, UNIVERSE, FAMILIES
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data")
-    ap.add_argument("--start", default="2015-01-01T00:00:00Z")
+    ap.add_argument("--start", default="auto",
+                    help="ISO date, or 'auto' to use each instrument's own "
+                         "verified real-quote start from DATA_START")
     ap.add_argument("--end", default=None)
     ap.add_argument("--grans", default="M15,H1")
-    ap.add_argument("--families", default="us_index,eu_index,apac_index,metals")
+    # Measured-cost families only by default. Syncing eu_index/apac_index pulls
+    # 13 instruments the funnel will refuse to use (gate_costs_measured).
+    ap.add_argument("--families", default="us_index,metals")
     ap.add_argument("--env", default="practice", choices=["practice", "live"])
     a = ap.parse_args()
 
@@ -35,12 +39,16 @@ def main():
 
     import datetime as _dt
     end = a.end or _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    start = a.start if "T" in a.start else a.start + "T00:00:00Z"
+    if a.start.strip().lower() in ("auto", "none", ""):
+        start = None          # DataStore.sync falls back to start_for(inst)
+    else:
+        start = a.start if "T" in a.start else a.start + "T00:00:00Z"
     insts = [i for f in a.families.split(",") for i in FAMILIES[f]]
     grans = a.grans.split(",")
 
     print(f"syncing {len(insts)} instruments x {len(grans)} granularities")
-    print(f"  {start[:10]} -> {end[:10]}  env={a.env}  dir={a.data}/")
+    shown = "per-instrument DATA_START" if start is None else start[:10]
+    print(f"  {shown} -> {end[:10]}  env={a.env}  dir={a.data}/")
     store = DataStore(a.data)
     rep = store.sync(token, a.env, insts, grans, start, end)
 
@@ -51,6 +59,10 @@ def main():
         flag = "" if status == "ok" or status == "cached" else "  <-- CHECK"
         print(f"  {inst:<12} {gran:<4} {status:<7} {n:>8,} bars{flag}")
     print(f"\n{total:,} bars total")
+    synth = [k for k, (s, _) in rep.items() if s == "SYNTHETIC"]
+    if synth:
+        print(f"\nSYNTHETIC (zero-spread backfill, file kept but load() will "
+              f"refuse it - fix DATA_START before using): {synth}")
     empty = [k for k, (s, _) in rep.items() if s == "EMPTY"]
     if empty:
         print(f"\nEMPTY (instrument may not exist on this account, or no history "

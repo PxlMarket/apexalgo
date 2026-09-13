@@ -11,6 +11,7 @@ higher for everything. That is correct and it is the point.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import time
@@ -22,8 +23,37 @@ import pandas as pd
 
 from . import funnel as F
 from . import strategies as S
-from .data import DataStore, FAMILIES, UNIVERSE, spec_for, family_of
-from .engine import SizingSpec
+from .data import DataStore, FAMILIES, UNIVERSE, spec_for, family_of, SPLIT_DATE
+from .engine import SizingSpec, config_hash
+
+
+# --------------------------------------------------------------------------
+# PRIOR_TRIALS: hypotheses tested against this data BEFORE the research package
+# existed. It feeds the deflated-Sharpe bar, so undercounting it makes every
+# gate easier. Derived from docs/BACKTEST_LOG.md, 13 September 2026:
+#
+#   batches 1-7   80   13+12+10+12+9+16+8, the "80 strategies tested" figure
+#   batch 8       24   US-open risk sweep. Counted 13 Sep 2026 from
+#                      apexalgo_us_risk_sweep.ipynb: INSTRUMENTS (3) x RR_LEVELS
+#                      (10, 5) x RISK_LEVELS_GBP (100, 50, 25, 15) = 24 grid
+#                      cells, all evaluated in cell 10. All 24 are counted even
+#                      though PF is invariant under risk scaling, because
+#                      selection ran across all 24 rows on drawdown. The log
+#                      recorded this batch as "re-sizing of batch 7" with no
+#                      number, which is how it went missing.
+#   batch 9       13   batch 1 re-run on corrected engine v3. A different engine
+#                      on the same data is a different test, so these count.
+#   ------------------
+#   total        117
+#
+# The counting rule: one trial is one (entry, filter, exit, family, gran,
+# params) evaluated against a given dataset, or in the notebook era one
+# strategy/parameter combination. Sensitivity NEIGHBOURS ARE EXCLUDED: they can
+# only reject a config, never be selected as one, so they carry no selection
+# risk. Holdout looks are counted separately in holdout_audit.jsonl.
+# --------------------------------------------------------------------------
+PRIOR_TRIALS = 117
+PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 
 def load_frames(store: DataStore, families, grans) -> tuple[dict, dict]:
@@ -83,7 +113,7 @@ def _row(r: dict) -> dict:
 
 
 def run(out_dir="results", data_dir="data", balance=2000.0, risk_pct=0.0075,
-        families=("us_index", "eu_index", "apac_index", "metals"),
+        families=("us_index", "metals"),
         grans=("M15", "H1"), min_units=0.01, units_precision=2,
         limit=None, workers=1, gates: F.Gates | None = None):
     out = Path(out_dir)
@@ -106,22 +136,46 @@ def run(out_dir="results", data_dir="data", balance=2000.0, risk_pct=0.0075,
     if limit:
         cfgs = cfgs[:limit]
 
-    # cumulative trial count across ALL runs ever, not just this one
-    hist_path = out / "results.parquet"
-    prior = len(pd.read_parquet(hist_path)) if hist_path.exists() else 0
-    n_trials = prior + len(cfgs)
-    print(f"  configs this run: {len(cfgs)}")
-    print(f"  prior trials on record: {prior}")
-    print(f"  CUMULATIVE trial count for deflation: {n_trials}")
-
     # FLAT risk, not % of running equity. Compounding over 9 years makes a 2024
     # trade hundreds of times larger than a 2016 one, which lets the last year
     # dominate profit factor and makes pooled drawdown meaningless.
     sizing = SizingSpec(min_units=min_units, units_precision=units_precision,
                         rounding="nearest", risk_pct=None,
                         risk_home=balance * risk_pct, unit_cap=100)
+
+    # data_tag used to be f"{data_dir}@{sorted(frames)[0][1]}", which evaluates
+    # to the constant "data@H1" and tells config_hash nothing. SPLIT_DATE and
+    # the actual loaded range were invisible, so re-running after a resync
+    # produced identical hashes, drop_duplicates(keep="last") overwrote the old
+    # rows, and the trial count never moved. It now fingerprints the data.
+    fp = hashlib.sha1(json.dumps(
+        sorted((i, gr, int(len(v)), str(v.time.min()), str(v.time.max()))
+               for (i, gr), v in frames.items()),
+        default=str).encode()).hexdigest()[:8]
+    data_tag = f"{data_dir}@split={SPLIT_DATE}@{fp}"
+
+    # Cumulative trial count. Hash-set based, so re-running the same campaign on
+    # the same data adds nothing, and re-running it on RESYNCED data adds
+    # everything (which is correct: that is a fresh look at each hypothesis).
+    # The old arithmetic was prior_rows + len(cfgs), which double-counted the
+    # first re-run and then froze.
+    hist_path = out / "results.parquet"
+    prior_hashes = (set(pd.read_parquet(hist_path)["hash"])
+                    if hist_path.exists() else set())
+    this_hashes = {config_hash(entry=c["entry"], filter=c["filter"], exit=c["exit"],
+                               family=c["family"], gran=c["gran"], params=c["params"],
+                               sizing=sizing.__dict__, data=data_tag)
+                   for c in cfgs}
+    n_trials = PRIOR_TRIALS + len(prior_hashes | this_hashes)
+    print(f"  configs this run: {len(cfgs)}  ({len(this_hashes - prior_hashes)} new)")
+    print(f"  prior trials on record: {len(prior_hashes)}")
+    print(f"  notebook-era prior trials: {PRIOR_TRIALS}"
+          f"{'  (FLOOR - batch 8 uncounted)' if PRIOR_TRIALS_IS_FLOOR else ''}")
+    print(f"  CUMULATIVE trial count for deflation: {n_trials}")
+    print(f"  data_tag: {data_tag}")
+
     ctx = {"frames": frames, "specs": specs, "sizing": sizing, "baseline": balance,
-           "n_trials": n_trials, "data_tag": f"{data_dir}@{sorted(frames)[0][1]}"}
+           "n_trials": n_trials, "data_tag": data_tag}
 
     print(f"\nevaluating {len(cfgs)} configs...")
     t0 = time.time()
@@ -191,6 +245,8 @@ def export_dashboard(out: Path, results, counts, n_trials, store, balance, risk_
     doc = {
         "generated": datetime.now(timezone.utc).isoformat(),
         "cumulative_trials": n_trials,
+        "prior_trials": PRIOR_TRIALS,
+        "prior_trials_is_floor": PRIOR_TRIALS_IS_FLOOR,
         "holdout_looks": store.holdout_look_count(),
         "balance": balance, "risk_pct": risk_pct,
         "funnel": counts,
@@ -226,7 +282,10 @@ def main():
     ap.add_argument("--risk", type=float, default=0.0075)
     ap.add_argument("--min-units", type=float, default=0.01)
     ap.add_argument("--precision", type=int, default=2)
-    ap.add_argument("--families", default="us_index,eu_index,apac_index,metals")
+    # Default is the families whose execution costs are MEASURED. eu_index and
+    # apac_index run on estimate_slippage() guesses and gate_costs_measured
+    # kills them, so testing them is wasted time until their costs are measured.
+    ap.add_argument("--families", default="us_index,metals")
     ap.add_argument("--grans", default="M15,H1")
     ap.add_argument("--limit", type=int, default=None)
     a = ap.parse_args()

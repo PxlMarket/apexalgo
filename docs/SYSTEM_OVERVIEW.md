@@ -189,9 +189,31 @@ accounts used for the July forward test), `-005` (spare).
   open is one morning, not four data points. Any statistic that assumes independence (a t-test, and
   therefore every multiple-testing correction downstream of one) has to be clustered or it
   overstates the evidence by roughly the square root of the number of correlated instruments.
-- **Check the data the same way you check the code.** Eight years of Oanda index history turned out
-  to be backfilled mid prices with a zero spread, so every fill priced off it would have been free.
-  It looked like a windfall and it was a trap, and it took one query per era to find.
+- **Check the data the same way you check the code.** Early Oanda index history turned out to be
+  backfilled mid prices with a zero spread, so every fill priced off it would have been free. It
+  looked like a windfall and it was a trap.
+- **Sampling cannot see a short boundary.** The sentence above originally read "eight years", from a
+  measurement that sampled 2000 candles per era. The real block is **eight weeks** (2012-01-03 to
+  2012-02-28) and the sample could not see it. When the answer you want is a boundary, scan the
+  whole file. Per-era sampling is exactly the kind of technique that gets reused unexamined.
+- **A fix applied in one place is not the bug fixed.** Three of the four defects found on 13
+  September were the previous day's bugs surviving in code nobody re-read: the row-count split in
+  the walk-forward gate, and the missing day-clustering in `bootstrap_pf` and `deflated_sharpe`.
+  After fixing a class of error, grep for the pattern rather than the symptom.
+- **A cache is not repaired by changing the rule that filled it.** Moving `DATA_START` forward did
+  nothing, because `sync()` only refetched when a file started *later* than asked for. The bad data
+  survived every resync. Whenever a validity rule tightens, ask what happens to what is already on
+  disk.
+- **A diagnostic needs its own sanity check.** The cost decomposition's first run declared a whole
+  campaign void, off a fixture that built candles with the high below the open. It was caught only
+  because the cost-to-risk ratio it printed was obviously absurd. Make diagnostics print something
+  you can eyeball for nonsense.
+- **Zero survivors is not self-validating.** It is also what a broken engine produces, and what a
+  broken universe produces, and both had happened that same week. Read the distribution of the
+  failures, not the count of the passes.
+- **Cheaper execution only helps if there is an edge to uncover.** With spread, slippage and
+  financing all set to zero, profit factors came back at 1.004-1.070, which is what a coin flip
+  returns. Reducing a 30% cost drag to 7% on a strategy with no raw edge just loses money slower.
 
 ## The research package (`apexalgo_research/`)
 
@@ -203,9 +225,18 @@ apexresearch/data.py        fetch, cache, date-split, cost specs, quote-quality 
 apexresearch/engine.py      the simulator. `legacy_bugs=True` reproduces the pre-Sep-2026 defects
 apexresearch/strategies.py  entry/filter/exit primitives and the config generator
 apexresearch/metrics.py     PF, Sharpe, deflated Sharpe, BH-FDR, bootstrap, concentration
-apexresearch/funnel.py      the ten gates, in cheap-first order, plus batch-level FDR
-tests/                      regression, controls, and the fix-specific suites
-results/                    campaign output (EMPTY as of 12 Sep 2026, see below)
+apexresearch/funnel.py      the eleven gates, in cheap-first order, plus batch-level FDR
+apexresearch/sync.py        CLI data pull. `--start auto` uses each instrument's own DATA_START
+tests/                      regression, controls, and the fix-specific suites (eight of them)
+results/                    campaign output. 740 configs on record as of 13 Sep 2026
+```
+
+Three standalone diagnostics live at the package root, outside the funnel:
+
+```
+zero_spread_probe.py        scans full parquet files for backfilled (zero-spread) eras
+campaign_report.py          reads results.parquet: cause of death, PF distribution, denominator
+cost_decomposition.py       re-runs a config with spread/slippage/financing switched off
 ```
 
 **Design principle: deep, not broad.** A config is (entry, filter, exit, family, granularity) at
@@ -214,10 +245,16 @@ A config judged on 4 instruments x 9 years produces thousands of trades rather t
 size is the only thing that makes a result testable once you have run a thousand trials. Parameter
 neighbours exist solely for the sensitivity gate and are never allowed to replace a config.
 
-**Gate order** (a config that dies at gate 3 never runs gates 4 to 10, and its death is RECORDED):
-min_trades, concentration, sizeability, profit_factor, max_drawdown, walk_forward, consistency,
-sensitivity, bootstrap, deflated_sharpe, then batch-level fdr. The holdout is gate 11 and is
-manual, never in a loop.
+**Gate order** (a config that dies at gate 3 never runs gates 4 to 11, and its death is RECORDED):
+costs_measured, min_trades, concentration, sizeability, profit_factor, max_drawdown, walk_forward,
+consistency, sensitivity, bootstrap, deflated_sharpe, then batch-level fdr. The holdout is the last
+gate and is manual, never in a loop.
+
+`costs_measured` was added 13 September 2026 and runs first because it is free. It refuses any
+config whose pool contains an instrument without MEASURED slippage and financing. Flagging those
+results `costs_estimated=True` was not enough: a survivor priced off a guessed spread is evidence
+about the guess, and the flag was a bracket in a print statement. Toggleable via
+`Gates(require_measured_costs=False)`, and the record says whether it was enforced.
 
 **The denominator is the point.** Every config's result is stored whether it passes or fails. A
 funnel that only keeps survivors is a fishing report.
@@ -242,22 +279,58 @@ engine and are **void**, not stale. They were deleted.
   12x. The FDR gate, the single thing designed to stop mass testing producing false survivors, was
   being fed p-values an order of magnitude too small on every pooled config. `pval_unclustered` is
   kept alongside so the inflation stays visible.
-- **`DATA_START` is per instrument and `assert_real_quotes()` raises.** Oanda's index CFD history
-  before 2012 is backfilled from an index feed: bid equals ask equals mid, so the spread is zero and
+- **`DATA_START` is per instrument and `assert_real_quotes()` raises.** Oanda's early index CFD
+  history is backfilled from an index feed: bid equals ask equals mid, so the spread is zero and
   fills are free. Verified by sampling zero-spread share per era across 2005-2025.
+  **SUPERSEDED 13 September 2026: the sampling method could not see the real boundary. See the next
+  section.**
+
+### Fixes of 13 September 2026
+
+Four more defects, **three of them the previous day's bugs surviving in code that was never
+checked**. Full detail in `BACKTEST_LOG.md` and Phase 17 of `APEXALGO_PROJECT_LOG.md`.
+
+- **The walk-forward gate still split by row count** (Bug 13). The `SPLIT_DATE` fix landed in
+  `load()` and `unlock_holdout()` and nowhere else. `gate_walk_forward` pooled window `w` across
+  instruments whose window `w` covered different years. Calendar spans now, with `wf_edges` recorded.
+- **`bootstrap_pf` and `deflated_sharpe` were never clustered** (Bug 14), only `pval_from_trades`
+  was. Both erred permissive. Deflated Sharpe halved its own noise bar and doubled its z-score on
+  pooled families: on a fixture the same Sharpe gave DSR 1.0000 (pass) unclustered and 0.8296
+  (fail) clustered. Both take a `cluster` argument now; the unclustered path is bit-identical to the
+  original, verified across nine seed/size combinations.
+- **`DATA_START` was wrong by eight weeks** (Bug 15). Scanning full files rather than sampling found
+  the backfill runs 2012-01-03 to 2012-02-28 and stops dead, identically on NAS100, SPX500 and
+  US30. **Real quotes begin 2012-02-29.** `sync()` also could never repair this, because it only
+  refetched when a file started *later* than requested; it trims a stale prefix now.
+- **`data_tag` was the constant string `data@H1`** (Bug 16), so `config_hash` could not see
+  `SPLIT_DATE` or the data range and the cumulative trial counter froze. Fingerprinted and hash-set
+  based now.
+- **`sync.py` had no `start=None` path at all**, despite the protocol below telling you to use one.
+  It is `--start auto` now, and it is the default. `assert_real_quotes()` also ran before the
+  parquet write, so a failure binned the fetched candles and killed every instrument after it.
 
 ### Before running a campaign
 
 1. **Set `SPLIT_DATE` deliberately and write down why.** Once you sync and run, moving it is
-   retrospective data selection. Currently 2022-01-01.
-2. **Set `n_trials` honestly.** It feeds the deflated-Sharpe bar directly and must count every
-   hypothesis ever tested against this data, not just the configs in one run. The project is 80+
-   deep from the notebook work alone. Undercounting it is the same class of error as correcting BH
-   against survivors instead of trials.
-3. **Sync with `start=None`** so each instrument uses its own verified real-quote start date. A
-   single global start pulls synthetic backfill for whichever instrument has the shortest real
-   history.
-4. **Run all five test suites first.** They take about ten minutes including the end-to-end.
+   retrospective data selection. Currently 2022-01-01, and the reasoning for keeping it is recorded
+   in `BACKTEST_LOG.md` under 13 September 2026.
+2. **Check `PRIOR_TRIALS` in `discover.py`.** It feeds the deflated-Sharpe bar directly and counts
+   every hypothesis ever tested against this data from before the package existed. It is **117**
+   (80 from batches 1-7, 24 from batch 8's grid, 13 from batch 9), with the derivation in a comment
+   block. The in-run count is hash-set based and handles itself. Undercounting is the same class of
+   error as correcting BH against survivors instead of trials, and batch 8's 24 went uncounted for
+   three months.
+3. **Sync with `python -m apexresearch.sync`.** `--start auto` is the default and gives each
+   instrument its own verified real-quote start date. A single global start pulls synthetic backfill
+   for whichever instrument has the shortest real history.
+4. **Run `zero_spread_probe.py` after any sync** and confirm in-session zero-spread is 0.00%. A
+   `SYNTHETIC` line in the sync report means that instrument's `DATA_START` is wrong; the file is
+   kept on disk but `load()` will refuse it, so the campaign silently runs on fewer instruments.
+5. **Run all eight test suites first.** They are standalone scripts, not pytest (each ends in a
+   module-level `raise SystemExit`, which crashes collection): `python tests\<name>.py`, one at a
+   time. About ten minutes including `test_funnel_e2e.py`.
+6. **Read the denominator afterwards, not just the survivor count.** `campaign_report.py`. Zero
+   survivors is also what a broken engine and a broken universe produce.
 
 ## Running it
 
@@ -341,6 +414,35 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
+- **THE TOP ITEM IS AN UNEXPLAINED NUMBER (13 September 2026).** `nas_orb` measured PF **1.202** on
+  engine v3. The first corrected-engine campaign puts `session_orb` at a **0.559 median and a 0.707
+  maximum** across a pooled family of the same US indices. Different instruments, different date
+  ranges, and 1.202 was the survivor of a selection over 80 candidates while 0.707 is an unselected
+  maximum, so this is not a contradiction. But `nas_orb` is the only strategy with live money
+  attached and its figure sits outside the distribution its own family produces. **Resolve it before
+  25-30 live trades accumulate and get read as meaningful.**
+- **The first honest campaign returned 0 survivors from 730 configs** (13 September 2026, 72.5
+  minutes, `data_tag data@split=2022-01-01@d850cab9`). 697 died at `profit_factor`, so gates 5-11
+  got no exercise. Median PF 0.576, best 1.011, negative per-trade Sharpe on 717 of 718. A cost
+  decomposition rules out an engine artefact **and** rules out an edge hiding under the costs: with
+  spread, slippage and financing zeroed, profit factors sit at 1.004-1.070. Project total 834
+  strategies tested, 857 hypotheses, 0 validated edges.
+- **Measure DE30 and JP225 execution costs off real candles**, add them to `STOP_SLIPPAGE` and
+  `FIN_PER_UNIT_NIGHT`, run `zero_spread_probe.py` on their history and set their `DATA_START`.
+  They are the independent test of the ORB idea, and `gate_costs_measured` correctly refuses them
+  until this is done. Each would also be a family of one, which defeats the pooling the design
+  exists for.
+- **`apexalgo_us_risk_sweep.ipynb` has `RUN_HOLDOUT=True` in cell 14.** Every Run All burns a
+  holdout look. Needs the guard the v3 notebook got.
+- **`UNIT_CAP` in `data.py` is dead config** — `discover.py` hardcodes `unit_cap=100`. Inert at £15
+  flat risk, but it reads as live.
+- **The research engine has no margin model.** Phase 13 showed adding one to the notebook engine cut
+  backtested profit by 44%. At £15 flat risk it does not bind, so the campaign is unaffected, but no
+  survivor could be sized up without it.
+- **`gate_sizeability` passes a one-instrument family trivially** (`min(2, len(per))`). 365 of the
+  730 campaign configs were single-instrument XAU evidence as a result. Either accept it as weaker
+  or make the gate say so.
+
 - The NY-close fix is **confirmed working live** (3 August 2026). `close_position` previously sent
   both position sides, which Oanda rejects when one side holds no units, and the rejection was being
   swallowed as "already closed" — so the session close never fired and every trade rode to its stop.
@@ -357,7 +459,9 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   - The live record of 38 trades, 11 wins (28.9%), −£129.24, PF 0.56 since the 23 August boundary is
     consistent with the corrected backtest rather than being a puzzle.
   - **The holdout is spent** (two looks, both on defective engines) and train+validation has driven
-    three engine revisions, so there is no clean in-sample data left. The options are: keep
+    three engine revisions, so there is no clean in-sample data left. *(Still two looks as of 13
+    September 2026: the first campaign ran entirely on train+validation and `holdout_audit.jsonl`
+    is untouched.)* The options are: keep
     `nas_orb` running as the only uncontaminated evidence source, retire all three, or fetch
     genuinely new data as a fresh holdout. Do not adjust `target_r`, `risk_pct` or the stop to get
     nas over the bar.

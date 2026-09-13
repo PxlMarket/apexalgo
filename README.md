@@ -33,7 +33,7 @@ Breakout. Three strategies run live, forward-testing on separate sub-accounts:
 - ~~US30 / Dow ORB~~ (0.25% risk, 5R target): **stopped 12 September 2026**, validation void, never
   run on the corrected engine
 
-**These were selected as 3 survivors from 80 tested. On 11-12 September 2026 four defects were found
+**These were 3 selected from 80 tested, not 3 survivors. On 11-12 September 2026 four defects were found
 in the backtest engine, all of them predating that selection, and on the corrected engine none of
 the three clears this project's own bar.** Two were stopped the same day. NAS is left running
 because it is marginal rather than dead, and because it is the only evidence source not contaminated
@@ -73,9 +73,11 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. Strategy search complete: 80 tested, 3 selected as survivors,
-**0 surviving once the backtest engine was corrected in September 2026** (see "The engine was wrong"
-below). The live
+Live and forward-testing on demo. **834 strategies tested, 0 survivors.** 80 in the original
+notebook search (3 selected, none surviving once the backtest engine was corrected in September
+2026), 24 in a risk-sweep grid that went uncounted for three months, and 730 in the first campaign
+on the corrected research package. See "The engine was wrong" and "The first honest campaign"
+below. The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
 HTTPS on its own domain with the raw port closed, plus a read-only wallpaper view and drawdown
 reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`). Runners have request
@@ -225,6 +227,48 @@ The patches, with their test harnesses and what was deliberately *not* done, are
 dated account of getting it wrong along the way, including three magnitude predictions that missed
 and one bug reported that did not exist, is in `docs/DEVELOPMENT_LOG.md` and
 `docs/APEXALGO_PROJECT_LOG.md` (Phase 16).
+
+### The first honest campaign (13 September 2026)
+
+Four more defects turned up before a campaign could run, and **three of the four were the previous
+day's bugs surviving in code that had not been re-read**: the row-count split was still in the
+walk-forward gate, and the day-clustering fix had reached the p-value function but not the bootstrap
+or the deflated Sharpe, both of which erred permissive. A fifth problem was in the data rather than
+the code: the backfilled zero-spread era in Oanda's index history is **eight weeks** (2012-01-03 to
+2012-02-28), not the eight years recorded in September, and the earlier figure came from a
+measurement that sampled 2000 candles per era and could not see a block that short.
+
+Then the campaign. 730 configs across five instruments with measured execution costs, 72.5 minutes,
+pooled across each instrument family, eleven gates:
+
+| | |
+|---|---|
+| tested | 730 |
+| died at `profit_factor` | 697 |
+| **survivors** | **0** |
+| median profit factor | 0.576 |
+| best profit factor | 1.011 (bar is 1.25) |
+| positive per-trade Sharpe | 1 of 718 |
+
+Zero survivors proves nothing on its own — it is also what a broken engine produces, and what a
+broken universe produces, and both had happened that same week. So each cost component was switched
+off in turn. With spread, slippage and financing all zeroed, profit factors come back at
+**1.004-1.070**, which is what a coin flip returns.
+
+That says two things. The engine is clean, so the 730 results stand. And **there is no edge
+underneath the costs either**: if execution cost were burying a real edge, the zero-cost figure
+would be 1.3 or 1.5, not 1.0. Execution cost runs 30.6% of risk-per-trade on NAS100 M15 and 7.4% on
+gold H1, which explains why the hourly configs beat the 15-minute ones throughout the results, but
+gold H1 still cannot clear 1.0 on most entries. Cutting the drag on a strategy with no raw edge just
+loses money more slowly.
+
+**The holdout was not opened.** It remains at two looks, both from before the engine was corrected.
+
+One number is unexplained and is recorded as such: `nas_orb`, the live strategy, measured PF 1.202,
+while the same family of opening-range breakouts in this campaign tops out at 0.707 with a median of
+0.559. Different instruments, different date ranges, and 1.202 was the survivor of a selection over
+80 candidates while 0.707 is an unselected maximum, so it is not a contradiction. But it is not
+understood, and it is the only strategy with money on it.
 
 ### Account size, and why the sizing was wrong
 

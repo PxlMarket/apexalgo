@@ -151,13 +151,55 @@ def benjamini_hochberg(pvals: np.ndarray, q: float = 0.10) -> np.ndarray:
     return keep
 
 
-def pval_from_trades(pnl: np.ndarray) -> float:
-    """One-sided p-value that mean trade PnL > 0. t-test, no distributional heroics."""
+def pval_from_trades(pnl: np.ndarray, cluster=None) -> float:
+    """One-sided p-value that mean PnL > 0. t-test, no distributional heroics.
+
+    CLUSTER BY DAY WHENEVER THE TRADES ARE POOLED ACROSS INSTRUMENTS.
+
+    A t-test assumes independent observations. Four US indices firing off the
+    same 09:30 open are not four observations; they are one morning, and they
+    win or lose together. Treating them as independent inflates the effective
+    sample size by roughly the number of correlated instruments, shrinks the
+    p-value by about sqrt(that), and every downstream correction inherits it.
+    The whole point of the FDR gate is defeated if the p-values going into it
+    are too small to begin with.
+
+    Passing `cluster` (a per-trade day, timestamp or instrument-group label)
+    aggregates PnL within each cluster first and runs the test on the cluster
+    totals. That is the standard cluster-robust fix, and it is deliberately the
+    conservative direction: it can only make a result harder to believe.
+
+    `cluster` accepts anything pandas can group on. `close_time` is the usual
+    argument; it is floored to the date automatically.
+    """
     pnl = np.asarray(pnl, dtype=float)
+    if cluster is not None:
+        key = pd.Series(cluster).reset_index(drop=True)
+        # is_datetime64_any_dtype handles tz-aware columns; np.issubdtype does
+        # not and raises on datetime64[us, UTC].
+        if pd.api.types.is_datetime64_any_dtype(key):
+            key = pd.to_datetime(key).dt.date
+        pnl = (pd.Series(pnl).groupby(key.values).sum().values)
     if len(pnl) < 3 or pnl.std(ddof=1) == 0:
         return 1.0
     t = pnl.mean() / (pnl.std(ddof=1) / np.sqrt(len(pnl)))
     return float(1 - _st.t.cdf(t, df=len(pnl) - 1))
+
+
+def effective_sample(trades, cluster_col: str = "close_time") -> dict:
+    """How much of the nominal sample is real once same-day trades are pooled.
+
+    Reported so the inflation is visible rather than assumed. A ratio near 1
+    means the trades really are spread out; near 0.25 on a four-instrument pool
+    means every signal fires on all four at once and you have a quarter of the
+    sample you thought you had.
+    """
+    if trades is None or len(trades) == 0 or cluster_col not in trades:
+        return {"n_trades": 0, "n_clusters": 0, "eff_ratio": 0.0}
+    n = len(trades)
+    k = int(pd.to_datetime(trades[cluster_col]).dt.date.nunique())
+    return {"n_trades": n, "n_clusters": k,
+            "eff_ratio": round(k / n, 3) if n else 0.0}
 
 
 # --------------------------------------------------------------------------

@@ -4,6 +4,21 @@ The holdout is not a slice you can accidentally index into. `load()` returns
 train+validation only. Getting holdout data requires `unlock_holdout()`, which
 appends to an audit file. Every look is counted, because the number of looks
 feeds the deflation maths in metrics.deflated_sharpe.
+
+THE SPLIT IS BY DATE, NOT BY ROW COUNT. It used to be `int(len(df) * 0.75)`,
+which is fine for one instrument and wrong for a pool. Instruments have
+different amounts of history (real index quotes start 2012, US2000 2014, FX
+2005), so a fractional cut puts each instrument's boundary on a DIFFERENT
+CALENDAR DATE. Pooled, that means one instrument contributing 2023 to training
+while another treats 2023 as holdout, and an IS/OOS comparison that does not
+mean anything. A fixed date is the same boundary for everything.
+
+PRE-2012 INDEX HISTORY IS SYNTHETIC. Oanda backfilled index CFDs from an index
+feed before it carried real quotes, so bid == ask == mid and the spread is zero.
+Backtesting on it gives free fills. `DATA_START` is per instrument for that
+reason, and `assert_real_quotes()` turns the problem into a loud failure instead
+of a silent one. Measured 12 September 2026 by sampling zero-spread share per
+era; see docs/BACKTEST_LOG.md.
 """
 from __future__ import annotations
 
@@ -20,8 +35,19 @@ import requests
 
 from .engine import InstrumentSpec
 
+# Everything strictly BEFORE this date is train+validation. Everything from it
+# onward is holdout. One boundary, every instrument, no exceptions.
+SPLIT_DATE = "2022-01-01"
+
+# Within train+validation, the train/validation boundary for anything that needs
+# one. Kept as a fraction of the pre-SPLIT_DATE range because it is only used
+# for walk-forward windowing, which is per-instrument by nature.
+SPLIT_TRAIN_FRAC = 0.667
+
+# Legacy fractional split. Kept so pre-September-2026 runs stay reproducible.
+# Do not use it for new work.
 SPLIT_TRAIN = 0.50
-SPLIT_VALID = 0.25   # holdout is the remaining 0.25
+SPLIT_VALID = 0.25
 
 
 # --------------------------------------------------------------------------
@@ -38,6 +64,41 @@ FAMILIES = {
     "metals":     ["XAU_USD"],
 }
 UNIVERSE = [i for v in FAMILIES.values() for i in v]
+
+# First date at which Oanda holds REAL bid/ask quotes, per instrument. Earlier
+# candles exist but are backfilled mid prices with a zero spread. Verified by
+# sampling the zero-spread share of 2000 candles per era.
+DATA_START = {
+    "NAS100_USD": "2012-01-03T00:00:00Z", "SPX500_USD": "2012-01-03T00:00:00Z",
+    "US30_USD":   "2012-01-03T00:00:00Z", "US2000_USD": "2014-01-02T00:00:00Z",
+    "DE30_EUR":   "2012-01-03T00:00:00Z", "JP225_USD":  "2012-01-03T00:00:00Z",
+    "XAU_USD":    "2006-03-20T00:00:00Z",
+}
+DATA_START_DEFAULT = "2012-01-03T00:00:00Z"   # unverified instruments: be strict
+
+
+def start_for(instrument: str) -> str:
+    """Earliest date with real quotes. Unverified instruments get the strict
+    default; run the era probe and add them here before trusting anything
+    earlier."""
+    return DATA_START.get(instrument, DATA_START_DEFAULT)
+
+
+def assert_real_quotes(df: pd.DataFrame, instrument: str, max_zero_pct: float = 0.5) -> dict:
+    """Loud failure on backfilled data. A zero or negative bid/ask spread means
+    the candle was reconstructed from an index feed, not quoted, and any fill
+    priced off it is free."""
+    sp = df["ac"] - df["bc"]
+    zero_pct = float((sp <= 0).mean() * 100)
+    info = {"instrument": instrument, "zero_spread_pct": round(zero_pct, 3),
+            "distinct_spreads": int(sp.round(6).nunique()),
+            "median_spread": float(sp.median()), "rows": len(df)}
+    if zero_pct > max_zero_pct:
+        raise RuntimeError(
+            f"{instrument}: {zero_pct:.1f}% of candles have a zero/negative spread. "
+            f"That is backfilled synthetic data, not real quotes. Check DATA_START "
+            f"(currently {start_for(instrument)}).")
+    return info
 
 # Session opens in the instrument's own local market time, for session strategies.
 SESSION_TZ = {
@@ -168,10 +229,17 @@ class DataStore:
         return self.root / f"{instrument}_{gran}.parquet"
 
     def sync(self, token: str, env: str, instruments: Iterable[str], grans: Iterable[str],
-             start: str, end: str, verbose: bool = True) -> dict:
-        """Fetch anything missing. Existing files are extended, not refetched."""
+             start: str | None, end: str, verbose: bool = True,
+             check_quotes: bool = True) -> dict:
+        """Fetch anything missing. Existing files are extended, not refetched.
+
+        start=None uses each instrument's own verified real-quote start date,
+        which is what you want: a single global start would pull synthetic
+        backfill for whichever instrument has the shortest real history."""
         report = {}
+        requested_start = start
         for inst in instruments:
+            start = requested_start or start_for(inst)
             for gran in grans:
                 p = self.path(inst, gran)
                 old = None
@@ -200,6 +268,8 @@ class DataStore:
                     if df.empty:
                         report[(inst, gran)] = ("EMPTY", 0)
                         continue
+                if check_quotes and len(df):
+                    assert_real_quotes(df, inst)
                 df.to_parquet(p, index=False)
                 report[(inst, gran)] = ("ok", len(df))
         return report
@@ -209,8 +279,12 @@ class DataStore:
         df["tlocal"] = df.time.dt.tz_convert(tz)
         return df.reset_index(drop=True)
 
-    def load(self, instrument: str, gran: str, tz: str | None = None) -> pd.DataFrame:
-        """TRAIN + VALIDATION ONLY. The holdout is not in the returned frame."""
+    def load(self, instrument: str, gran: str, tz: str | None = None,
+             check_quotes: bool = True) -> pd.DataFrame:
+        """TRAIN + VALIDATION ONLY: everything strictly before SPLIT_DATE.
+
+        The holdout is not in the returned frame and cannot be reached by
+        indexing past the end of it."""
         p = self.path(instrument, gran)
         if not p.exists():
             raise FileNotFoundError(f"{p} - run sync() first")
@@ -218,8 +292,14 @@ class DataStore:
         if tz is None:
             tz = SESSION_TZ[family_of(instrument)][0]
         df = self._prep(df, tz)
-        cut = int(len(df) * (SPLIT_TRAIN + SPLIT_VALID))
-        return df.iloc[:cut].reset_index(drop=True)
+        if check_quotes and len(df):
+            assert_real_quotes(df, instrument)
+        cut = pd.Timestamp(SPLIT_DATE, tz="UTC")
+        out = df[df.time < cut].reset_index(drop=True)
+        if out.empty:
+            raise ValueError(f"{instrument} {gran}: nothing before {SPLIT_DATE}. "
+                             f"File starts {df.time.min()}.")
+        return out
 
     def walk_windows(self, df: pd.DataFrame, n: int = 6):
         """Yields (fit, test) pairs. Params chosen on window w, judged on w+1."""
@@ -248,12 +328,13 @@ class DataStore:
         if tz is None:
             tz = SESSION_TZ[family_of(instrument)][0]
         df = self._prep(df, tz)
-        cut = int(len(df) * (SPLIT_TRAIN + SPLIT_VALID))
+        cut = pd.Timestamp(SPLIT_DATE, tz="UTC")
         with self.audit.open("a") as f:
             f.write(json.dumps({
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "instrument": instrument, "gran": gran,
                 "config_hash": config_hash, "reason": reason,
+                "split_date": SPLIT_DATE,
                 "look_number": self.holdout_look_count() + 1,
             }) + "\n")
-        return df.iloc[cut:].reset_index(drop=True)
+        return df[df.time >= cut].reset_index(drop=True)

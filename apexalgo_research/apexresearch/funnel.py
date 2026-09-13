@@ -29,7 +29,7 @@ import pandas as pd
 from . import strategies as S
 from .engine import simulate, config_hash, SizingSpec
 from .metrics import (stats_row, sharpe_per_trade, deflated_sharpe, bootstrap_pf,
-                      concurrent_exposure,
+                      concurrent_exposure, effective_sample,
                       benjamini_hochberg, pval_from_trades, monte_carlo_dd_p95,
                       concentration)
 
@@ -251,8 +251,17 @@ def evaluate(cfg: dict, ctx: dict, g: Gates) -> dict:
 
     # p-value is computed for EVERY config with a usable sample, because the
     # FDR correction below needs the full set of hypotheses, not the survivors.
+    #
+    # CLUSTERED BY DAY. Pooled trades across a family fire on the same session
+    # open and are correlated; an unclustered t-test would treat one morning on
+    # four indices as four independent observations and hand BH a p-value that
+    # is too small by roughly sqrt(4). `pval_unclustered` is kept alongside so
+    # the size of the inflation stays visible.
     if not trades.empty and len(trades) >= 3:
-        res["pval"] = pval_from_trades(trades["pnl"].values)
+        res["pval"] = pval_from_trades(trades["pnl"].values,
+                                       cluster=trades["close_time"])
+        res["pval_unclustered"] = pval_from_trades(trades["pnl"].values)
+        res["effective_sample"] = effective_sample(trades)
         res["exposure"] = concurrent_exposure(
             trades, abs(s["avg_loss"]) if s.get("avg_loss") else 1.0)
 
@@ -300,6 +309,7 @@ def apply_fdr(results: list[dict], g: Gates) -> list[dict]:
         k = keep_by_hash.get(r["hash"], False)
         r["gate_results"]["fdr"] = {
             "pass": k, "pval": round(r["pval"], 6), "q": g.fdr_q,
+            "pval_unclustered": round(r.get("pval_unclustered", float("nan")), 6),
             "n_hypotheses": len(scored), "n_below_threshold": n_rejected}
         if not k:
             r["passed"] = False

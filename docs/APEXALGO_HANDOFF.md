@@ -234,7 +234,21 @@ first and refuses any pool containing an instrument with estimated rather than m
 **First campaign, 13 Sep 2026: 730 configs, 0 survivors, 697 dead at `profit_factor`.** Median PF
 0.576, best 1.011, positive Sharpe on 1 of 718. A cost decomposition (zero spread, zero slippage,
 zero financing) returns PF 1.004-1.070, which means the engine is clean AND there is no edge under
-the costs. **The holdout was not opened; it is still at two looks, both pre-correction.**
+the costs.
+
+**THE RESEARCH HOLDOUT IS NOT CLEAN for NAS100 and SPX500 ORB.** `SPLIT_DATE` is 2022-01-01 and the
+v2/v3 notebooks ran 2024-01 to 2026-06, entirely inside it. The "two looks" figure refers to the
+NOTEBOOK's own internal holdout, a different window. `holdout_audit.jsonl` reads zero and means
+nothing for those instruments. Unlocking it there is not out-of-sample evidence.
+
+**`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
+zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
+
+**`STOP_SLIPPAGE` has an era problem.** 4.0 points fixed is 46% of risk at NAS100's 2012 stop and 7%
+at its 2021 one. Cost as a share of risk fell 5.4x across the decade, `corr(cost/R, PF) = -0.753`,
+and about half the apparent improvement in ORB profitability is that artefact. **Do NOT lower the
+constant**: it is measured, and the change would flatter every result. Build an era-aware model
+from measured per-era spread and slippage instead.
 
 **Before any campaign:** set `SPLIT_DATE` deliberately and write down why (moving it later is
 retrospective data selection; currently 2022-01-01 and the reasoning is in `BACKTEST_LOG.md`);

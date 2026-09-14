@@ -264,11 +264,33 @@ loses money more slowly.
 
 **The holdout was not opened.** It remains at two looks, both from before the engine was corrected.
 
-One number is unexplained and is recorded as such: `nas_orb`, the live strategy, measured PF 1.202,
-while the same family of opening-range breakouts in this campaign tops out at 0.707 with a median of
-0.559. Different instruments, different date ranges, and 1.202 was the survivor of a selection over
-80 candidates while 0.707 is an unselected maximum, so it is not a contradiction. But it is not
-understood, and it is the only strategy with money on it.
+One number looked unexplained and was written up as such: `nas_orb`, the live strategy, measured PF
+1.202 while the same family of opening-range breakouts in this campaign tops out at 0.707. **That
+was an error, corrected the same evening.** The two figures were never comparable: the notebook that
+produced 1.202 runs 2024-01-01 to 2026-06-01, and the campaign's training data is 2012-02-29 to
+2021-12-31. No overlap at all. Pooling, parameters and position sizing were each ruled out
+individually. It is period, and nothing more.
+
+Two things fell out of checking it, both of which matter more than the number did.
+
+**The held-back data is not clean.** The research package holds back everything from 2022 onward as
+a one-shot final test. The notebooks that produced the original strategies ran on 2024-2026
+exclusively, which is inside that window. So for the two instruments in question, the "untouched"
+data has already been examined dozens of times, and the audit file that counts looks reads zero
+because it was created afterwards. A split date chosen retrospectively does not create a clean
+holdout.
+
+**An execution cost measured today is wrong for a decade ago.** Slippage is modelled as a fixed
+4 points. NAS100 traded near 2,700 in 2012 and near 14,600 in 2021, and the strategy's stop distance
+grew with it, so that same 4 points was **46% of the risk taken in 2012 and 7% in 2021**. Cost as a
+share of risk fell more than fivefold across the decade for reasons that have nothing to do with any
+strategy, and profitability rose steadily in step with it. Re-testing with a cost scaled to price
+removes about half that trend and leaves the other half unexplained.
+
+That does not rescue anything: 1.202, and 2021's 1.083, both fail the 1.25 bar. And the constant is
+not being changed, because it is a real measurement and the "fix" would happen to improve every
+result. What it means is that a ten-year backtest needs a cost model that knows which decade it is
+in, and building one is its own job.
 
 ### Account size, and why the sizing was wrong
 

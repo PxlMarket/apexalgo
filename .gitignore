@@ -44,7 +44,6 @@ apexalgo/twelvedata_key
 apexalgo_research/data/
 apexalgo_research/results/*.parquet
 apexalgo_research/results/dashboard.json
-apexalgo_research/campaign_log.txt
 # results.csv IS committed: it is the campaign denominator and the thing that
 # makes "N tested, 0 survivors" checkable by someone other than me.
 

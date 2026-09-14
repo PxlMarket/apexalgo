@@ -403,10 +403,18 @@ part of the sample is not the validated strategy:
   independent test of the ORB idea. Measure their slippage and financing off real candles, then test.
 - **The research holdout was NOT opened by this campaign** and `holdout_audit.jsonl` is untouched.
   It still stands at two looks, both on defective engines.
-- **OPEN, and not known: `nas_orb`'s 1.202 does not fit its own family's distribution.** This
-  campaign's `session_orb` tops out at 0.707 with a median of 0.559. Not a contradiction (different
-  instruments, dates, and one is a selected survivor), but unexplained, and `nas_orb` is the only
-  live evidence source in the project.
+- **CLOSED the same evening (Phase 18): `nas_orb`'s 1.202 was never comparable.** The v3 notebook
+  runs 2024-01-01 to 2026-06-01; the campaign's train+validation is 2012-02-29 to 2021-12-31. Zero
+  overlap. Calling it unexplained was a failure to check the date range first.
+- **THE RESEARCH HOLDOUT IS NOT CLEAN for NAS100 and SPX500 ORB (Phase 18).** `SPLIT_DATE` is
+  2022-01-01 and the entire v2/v3 notebook dataset (2024-01 to 2026-06) sits inside it. The "two
+  looks" figure refers to the notebook's own internal holdout, a different window.
+  `holdout_audit.jsonl` reads zero and is meaningless for those instruments.
+- **The campaign's 2012-2021 average is pessimistic by an unknown amount (Phase 18).**
+  `STOP_SLIPPAGE` is 4.0 points fixed, which is 46% of R at 2012's 8.7-point stop and 7% at 2021's
+  53.9-point stop. Cost as a share of risk fell 5.4x across the decade for reasons unrelated to the
+  strategy. About half the apparent improvement is this artefact; the other half is not explained.
+  **`STOP_SLIPPAGE` is NOT being changed on the strength of a diagnostic.**
 - **Phrasing correction: "80 tested, 3 survived" is wrong wherever it appears in these docs.** It is
   80 tested, 3 *selected*, 0 survived.
 
@@ -1654,6 +1662,81 @@ correction.
 
 ---
 
+## PHASE 18 — The gap that was never a gap, and an era problem in the cost model
+*(13 September 2026, evening)*
+
+**What I set out to do:** explain why `nas_orb` measured PF 1.202 while the Phase 17 campaign put
+the same entry structure at a 0.559 median. I had written it into five documents as unexplained.
+
+### It was never a gap. The date ranges do not overlap.
+
+```
+v3 notebook   DATA_START = "2024-01-01T00:00:00Z"   DATA_END = "2026-06-01T00:00:00Z"
+campaign      train+validation                       2012-02-29 .. 2021-12-31
+```
+
+Zero overlap, in either direction. Two measurements of different decades. **Calling it unexplained
+was a failure to check the date range before comparing two numbers**, and it cost a doc update that
+had to be corrected the same evening.
+
+### The finding that actually matters: the research holdout is not clean
+
+`SPLIT_DATE` is 2022-01-01, so everything from 2022 onward is holdout. **The entire v2 and v3
+notebook dataset sits inside it** — 13 strategies, the sensitivity grids, the walk-forward, and
+batch 9's 13 re-runs, all on data the research package now classifies as holdout.
+
+The "two looks" figure in these docs, and the `RuntimeError` guard in the notebook itself, refer to
+the **notebook's own** internal holdout: the last 25% of its range, roughly 2025-11 to 2026-06. A
+different window entirely.
+
+`SPLIT_DATE` was chosen on 12 September, after that work, so nothing was violated at the time. The
+consequence is unaffected by that: **for NAS100 and SPX500 opening-range breakouts the research
+holdout has already been mined dozens of times.** `holdout_audit.jsonl` reads zero and is
+meaningless for those instruments. Anything unlocked there is not out-of-sample evidence.
+
+### Attributing the remainder (`nas_gap.py`)
+
+Run on NAS100 M15, 2012-2021, train+validation only, one variable at a time:
+
+- **Pooling is not the cause.** Pooled `us_index` 0.593 vs NAS100 alone 0.494. Pooling *helped*.
+- **Parameters are not the cause.** rr 3 / 5 / 10 / session_close gave 0.479 / 0.499 / 0.494 /
+  0.480. Flat. `rr=10` is not special, which matches the notebook's own 1.06 / 1.202 / 1.10 grid.
+- **Sizing is not comparable.** Flat £15 gave 0.494 on 2,225 trades; 0.75% compounding gave 0.401 on
+  **867**. On a losing series the equity shrinks, size falls under `min_units`, and signals get
+  skipped. Different samples, so the PF difference cannot be read as a sizing effect.
+
+What is left is a monotonic time trend on an unchanged config: 0.515 in 2012, 0.290 in 2013, rising
+to 0.834 in 2020 and **1.083 in 2021**. The notebook's 1.202 sits exactly where that line points.
+
+### Why the trend exists: half cost artefact, half not (`cost_era.py`)
+
+NAS100 rose 5.5x across the period and the ORB stop distance grew 6.2x with it, while
+`STOP_SLIPPAGE` is **4.0 points, fixed**, measured from recent live fills. Cost as a share of risk
+therefore fell from **57.5% in 2012 to 10.6% in 2021**, a 5.4x fall, with
+`corr(cost/R, PF) = -0.753`.
+
+**At 2012's 8.7-point stop, the slippage constant alone is 46% of R.** That is a 2026 measurement
+applied to a market that no longer exists.
+
+Re-running each year with slippage as a fixed fraction of price instead (2.74bp, anchored on 2021):
+**the trend retains 46% of its slope.** So roughly half was the cost artefact and roughly half
+survives it. Neither explanation wins, and that is the answer rather than a failure to find one.
+
+**A prediction of mine was wrong and is recorded as such.** I expected the real quoted spread to be
+flat in points. It steps instead: ~0.8 to 2017, 2.0 from 2018, 1.7 from 2020. Discrete changes in
+how Oanda quoted the instrument, which the proportional model does not capture either.
+
+### What it licenses, which is very little
+
+`nas_orb` is unmoved: 1.083 and 1.202 both fail the 1.25 bar, and both come from the cheap-cost end
+of the period. **`STOP_SLIPPAGE` is not being changed** — it is a measured constant, and replacing
+it with a price-proportional model on one diagnostic swaps a measurement for a guess that happens to
+improve results. The campaign's decade average is pessimistic by an amount this work cannot
+quantify. The surviving 46% is not evidence the market changed; it is half a trend measured against
+a counterfactual invented for the purpose.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -1682,17 +1765,33 @@ correction.
     produce. Read the denominator: the distribution of the failures is the evidence, not the count.
 14. **Cheaper execution only helps if there is an edge to uncover.** Removing every cost left profit
     factors at ~1.0, which is what a coin flip returns.
+15. **Check the date ranges before comparing two numbers.** A whole investigation, and a doc update
+    that had to be corrected, came from comparing a 2024-25 measurement against a 2012-21 one.
+16. **A cost constant has an era.** 4.0 points of slippage is 46% of risk at a 2012 stop distance and
+    7% at a 2021 one. Applying a recent measurement across a decade of a trending instrument
+    punishes the early years for nothing the strategy did.
+17. **A split date applied retrospectively does not create a clean holdout.** Setting `SPLIT_DATE` to
+    2022 in September did not un-see the 2024-26 data the notebooks had already mined. An audit file
+    that counts looks from the day it was written counts nothing.
 
 ## REMAINING / FUTURE
 
-**As of 13 September 2026, the top item is an unexplained number.** `nas_orb` measured PF 1.202 on
-engine v3, while the Phase 17 campaign puts `session_orb` at a 0.559 median and a 0.707 maximum
-across a pooled family. Different instruments, different dates, and one is a selected survivor, so
-it is not a contradiction. But it is the only strategy with live money attached and its figure sits
-outside the distribution its own family produces. **Resolve this before 25-30 live trades accumulate
-and get read as meaningful.**
+**As of 13 September 2026 evening, the top item is a measurement job.** Build an era-aware execution
+cost model for decade-long backtests, from measured spread and slippage per era rather than inferred
+from profit factors. `STOP_SLIPPAGE` at 4.0 points fixed is 46% of R in 2012 and 7% in 2021 on the
+same instrument, so a ten-year average charges the early years a cost from a market that no longer
+exists. **This raises early-year results, which is the direction to be most suspicious of, so it
+needs doing carefully and on its own terms rather than while trying to rescue a number.**
 
-Also now outstanding from Phase 17:
+Second: **decide what the research holdout is worth.** For NAS100 and SPX500 ORB it has already been
+mined by the notebooks and is not out-of-sample. Either record it as spent for those instruments and
+stop treating an unlock as meaningful, or restrict future holdout use to instruments the notebooks
+never touched.
+
+*(The previous top item, `nas_orb`'s unexplained 1.202, was closed in Phase 18 the same evening. It
+was a date-range mismatch, not a mystery.)*
+
+Also outstanding from Phase 17:
 
 - **Measure DE30 and JP225 execution costs off real candles** and add them to `STOP_SLIPPAGE` and
   `FIN_PER_UNIT_NIGHT`, then run the probe on their history and set their `DATA_START`. They are the

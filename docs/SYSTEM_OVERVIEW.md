@@ -214,6 +214,17 @@ accounts used for the July forward test), `-005` (spare).
 - **Cheaper execution only helps if there is an edge to uncover.** With spread, slippage and
   financing all set to zero, profit factors came back at 1.004-1.070, which is what a coin flip
   returns. Reducing a 30% cost drag to 7% on a strategy with no raw edge just loses money slower.
+- **Check the date ranges before comparing two numbers.** A full investigation, and a doc update
+  that had to be corrected the same evening, came from comparing a 2024-25 measurement against a
+  2012-21 one and calling the difference unexplained.
+- **A cost constant has an era.** `STOP_SLIPPAGE` of 4.0 points is 46% of risk at NAS100's 2012 stop
+  distance and 7% at its 2021 one, because the instrument rose 5.5x and the constant did not. A
+  ten-year backtest charges its early years a cost measured in a market that no longer exists. This
+  is a reason to build an era-aware cost model, NOT a reason to lower the constant: it is a measured
+  number, and the "fix" would happen to improve every result.
+- **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
+  2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
+  months. An audit file that starts counting the day it is written counts nothing that came before.
 
 ## The research package (`apexalgo_research/`)
 
@@ -231,13 +242,43 @@ tests/                      regression, controls, and the fix-specific suites (e
 results/                    campaign output. 740 configs on record as of 13 Sep 2026
 ```
 
-Three standalone diagnostics live at the package root, outside the funnel:
+### Every file in the package, and why it exists
 
-```
-zero_spread_probe.py        scans full parquet files for backfilled (zero-spread) eras
-campaign_report.py          reads results.parquet: cause of death, PF distribution, denominator
-cost_decomposition.py       re-runs a config with spread/slippage/financing switched off
-```
+Diagnostics live at the package root, outside the funnel. None of them can reach the holdout: they
+all go through `store.load()`, which returns pre-`SPLIT_DATE` data only. None of them writes to the
+data or results directories.
+
+| file | purpose | written |
+|---|---|---|
+| `zero_spread_probe.py` | Scans FULL parquet files for backfilled zero-spread eras, by year and by session. Written because per-era sampling missed an eight-week block. | 13 Sep |
+| `campaign_report.py` | Reads `results.parquet`: cause of death, PF distribution, per-entry and per-family breakdowns. The denominator, not the survivor list. | 13 Sep |
+| `cost_decomposition.py` | Re-runs a config with spread, slippage and financing switched off in turn. Separates "costs dominate" from "the engine is wrong". | 13 Sep |
+| `nas_gap.py` | Attributes the difference between two PF figures one variable at a time: pooled vs single instrument, rr, sizing, and year by year. | 13 Sep |
+| `cost_era.py` | Tests whether a multi-year trend in profitability is real or an artefact of a cost constant fixed in points on an instrument that trended. | 13 Sep |
+
+Tests are standalone scripts, **not pytest**: each ends in a module-level `raise SystemExit`, which
+crashes collection. Run `python tests\<name>.py`, one at a time.
+
+| test | proves |
+|---|---|
+| `test_metrics.py` | PF/win-rate/streak arithmetic by hand; the deflation bar rises with trial count; 2000 noise strategies produce 0 survivors under BH-FDR |
+| `test_engine_regression.py` | `legacy_bugs=True` is trade-for-trade identical to the notebook engines, 16 checks |
+| `test_engine_bug11_12.py` | the corrected engine fixes Bugs 11a/b/c and 12 and nothing else |
+| `test_split_and_clustering.py` | the split is a date not a row fraction; p-values cluster by day |
+| `test_funnel_controls.py` | a planted edge passes every gate; a rigged 8-winner series is killed |
+| `test_funnel_e2e.py` | a zero-edge universe produces 0 survivors (~4 min) |
+| `test_review_fixes.py` | the sensitivity gate is not vacuous; BH runs over the full trial count |
+| `test_wf_and_clustering_fixes.py` | walk-forward windows are calendar spans; DSR and bootstrap cluster by day; `costs_measured` gate |
+
+Run artefacts:
+
+| file | committed? | why |
+|---|---|---|
+| `results/results.csv` | **yes** | the campaign denominator. What makes "N tested, 0 survivors" checkable by someone else. CSV so it diffs, greps and renders. |
+| `results/results.parquet` | no | working file, regenerable, binary. Git would store a full copy per campaign. |
+| `results/dashboard.json` | no | derived and disposable, per `discover.py`'s own docstring |
+| `campaign_log.txt` | **yes** | raw console record of a 72-minute run. Costs 4KB. |
+| `data/*.parquet` | no | 2.26M bars, hundreds of MB, regenerable from Oanda in about an hour |
 
 **Design principle: deep, not broad.** A config is (entry, filter, exit, family, granularity) at
 default params, run across every instrument in its family with the trades POOLED. No parameter grid.
@@ -414,13 +455,22 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
-- **THE TOP ITEM IS AN UNEXPLAINED NUMBER (13 September 2026).** `nas_orb` measured PF **1.202** on
-  engine v3. The first corrected-engine campaign puts `session_orb` at a **0.559 median and a 0.707
-  maximum** across a pooled family of the same US indices. Different instruments, different date
-  ranges, and 1.202 was the survivor of a selection over 80 candidates while 0.707 is an unselected
-  maximum, so this is not a contradiction. But `nas_orb` is the only strategy with live money
-  attached and its figure sits outside the distribution its own family produces. **Resolve it before
-  25-30 live trades accumulate and get read as meaningful.**
+- **TOP ITEM: build an era-aware execution cost model (13 September 2026, evening).**
+  `STOP_SLIPPAGE` is 4.0 points fixed, measured from recent fills. On NAS100 that is **46% of risk
+  at the 2012 stop distance and 7% at the 2021 one**, because the index rose 5.5x and the constant
+  did not. Cost as a share of risk fell 5.4x across the decade for reasons unrelated to any
+  strategy, and `corr(cost/R, PF)` over 2012-2021 is −0.753. About half the apparent decade-long
+  improvement in ORB profitability is this artefact; the other half is not explained. Build it from
+  measured spread and slippage per era, **not** by inferring from profit factors, and note it will
+  raise early-year results, which is the direction to be most suspicious of.
+- **DECIDE WHAT THE RESEARCH HOLDOUT IS WORTH.** For NAS100 and SPX500 ORB it is already mined: the
+  v2/v3 notebooks ran 2024-01 to 2026-06, entirely inside `SPLIT_DATE`'s holdout window. Either
+  record it as spent for those instruments, or restrict future holdout use to instruments the
+  notebooks never touched.
+- **CLOSED (13 September 2026, evening): `nas_orb`'s 1.202 was never comparable** to the campaign's
+  0.559 median. The v3 notebook runs 2024-01-01 to 2026-06-01 and the campaign's train+validation is
+  2012-02-29 to 2021-12-31. Zero overlap. Pooling, parameters and sizing were each ruled out
+  individually; it is period. 1.202 and 2021's 1.083 both still fail the 1.25 bar.
 - **The first honest campaign returned 0 survivors from 730 configs** (13 September 2026, 72.5
   minutes, `data_tag data@split=2022-01-01@d850cab9`). 697 died at `profit_factor`, so gates 5-11
   got no exercise. Median PF 0.576, best 1.011, negative per-trade Sharpe on 717 of 718. A cost
@@ -434,7 +484,7 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   exists for.
 - **`apexalgo_us_risk_sweep.ipynb` has `RUN_HOLDOUT=True` in cell 14.** Every Run All burns a
   holdout look. Needs the guard the v3 notebook got.
-- **`UNIT_CAP` in `data.py` is dead config** — `discover.py` hardcodes `unit_cap=100`. Inert at £15
+- **`UNIT_CAP` in `data.py` is dead config.** `discover.py` hardcodes `unit_cap=100`. Inert at £15
   flat risk, but it reads as live.
 - **The research engine has no margin model.** Phase 13 showed adding one to the notebook engine cut
   backtested profit by 44%. At £15 flat risk it does not bind, so the campaign is unaffected, but no

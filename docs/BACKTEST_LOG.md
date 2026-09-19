@@ -762,6 +762,130 @@ The FX strategies in the notebook suite (EUR, GBP) are outside the campaign's in
 `us_index` is not out-of-sample evidence regardless of what `holdout_audit.jsonl` says, because that
 file was created after the data had already been mined.
 
+## The era-aware cost model: NOT CORRECTABLE, and it no longer matters (19 September 2026)
+
+Pre-registered in `docs/COST_MODEL_PREREG.md` and committed before the first measurement was run.
+**The outcome is the one that file listed as permitted: the era effect is real but not correctable
+with the data available.** Two separate findings got it there, and the second makes the first moot.
+
+### Finding 1: the measurable half of slippage is negligible
+
+The design split slippage into a GAP component (stop at L, next bar opens beyond L, fill at the
+open, fully measurable from candles at every era) and an EXECUTION component (filled worse despite
+a smooth market, invisible in OHLC, assumed constant). `cost_gaps.py` measured the gap component:
+
+| | NAS100 2012 | NAS100 2021 | XAU 2006 | XAU 2021 |
+|---|---|---|---|---|
+| price | 2,664 | 14,575 | 623 | 1,794 |
+| median spread | 1.000 | 1.700 | 0.800 | 0.311 |
+| gap p99 | 0.86 | 2.90 | 1.20 | 0.68 |
+| session-open gap p90 | 0.50 | 0.80 | 0.00 | 0.00 |
+
+**The 99th percentile gap is SMALLER than the 4.0 slippage constant in every single year, on both
+instruments.** Gold's session-open gap is 0.00 across all sixteen years. These are continuously
+traded CFDs; they barely gap. So the component the whole design rested on turns out to be almost
+none of the cost, and the part that has to be assumed is nearly all of it.
+
+### Finding 2: no parameterisation of the gap is stable
+
+| parameterisation | 2012 | 2021 | ratio | coef. of variation |
+|---|---|---|---|---|
+| gap p99 in POINTS | 0.86 | 2.90 | 3.4x | 0.84 |
+| gap p99 in BASIS POINTS | 3.23 | 1.99 | 0.6x | 0.43 |
+| gap p99 / bar RANGE | 0.36 | 0.20 | 0.5x | **0.26** |
+
+Range-relative is the most stable, which was the outcome predicted before the run. **It still halves
+across the decade**, so it is not stable either.
+
+### The pre-registered conditions, checked
+
+- **Condition 1 (must be allowed to raise costs somewhere): FAILED.** A gap-based model lowers
+  slippage in every year without exception, because the gap never reaches 4.0. That is precisely the
+  fingerprint the condition exists to catch, and it fired on the first result.
+- **Condition 2 (2026 end must reproduce the 4.0 constant within 25%): CANNOT BE EVALUATED.** The
+  transaction dump yields **7** paired NAS100 stop fills: median adverse slippage 0.40, mean 9.50,
+  p90 26.38, max 57.10. Real slippage is near zero most of the time and occasionally enormous, and
+  4.0 sits between the median and the mean. Seven observations from a distribution that skewed
+  cannot validate anything. The dump also predates the August reset and Bug 9.
+
+**The era effect itself is real and largely NOT an artefact.** Spreads stayed roughly flat in points
+while NAS100 quintupled and its bar range grew 6.2x, so cost genuinely shrank relative to the risk
+taken, for reasons of market structure rather than modelling error. Cost as a share of risk falls
+under every candidate model, and its correlation with yearly profit factor barely moves:
+
+| slippage model | cost/R 2012 | cost/R 2021 | fall | corr with yearly PF |
+|---|---|---|---|---|
+| fixed 4.0 points | 208% | 39% | 5.4x | -0.745 |
+| proportional to price | 72% | 39% | 1.9x | -0.697 |
+| equal to measured gap p99 | 78% | 31% | 2.5x | -0.639 |
+
+## Is the decade trend an edge emerging, or a coin flip surfacing? (19 September 2026)
+
+If cost/R fell from roughly 200% to 39%, a **zero-edge** strategy would also improve, drifting up
+toward its zero-cost profit factor of about 1.0. `edge_or_cost.py` runs each half of
+train+validation with every cost removed, with a day-blocked bootstrap interval.
+
+**NAS100 M15, session_orb/none/rr_session rr=10, halves split 2017-01-29:**
+
+| half | costs | n | PF | 90% CI |
+|---|---|---|---|---|
+| early | full | 1,100 | 0.375 | [0.319, 0.442] |
+| early | **zero** | 1,083 | **1.059** | **[0.911, 1.221]** |
+| late | full | 1,125 | 0.663 | [0.574, 0.774] |
+| late | **zero** | 1,122 | **1.066** | **[0.929, 1.216]** |
+
+**Zero-cost profit factor moves by +0.007 across the decade while full-cost moves by +0.288.** Both
+zero-cost intervals contain 1.0, which is what a coin flip returns.
+
+**There is no edge, there never was, and the entire decade-long improvement is the cost drag
+shrinking.** That closes the `nas_orb` question completely: its 1.202 on the 2024-25 window is not
+an edge that emerged, it is a coin flip surfacing as costs fell relative to a rising index.
+
+**It also makes the cost model moot for strategy selection.** A better cost model would change which
+years look bad. It cannot manufacture an edge that was never there.
+
+### XAU_USD M15, same config
+
+| half | costs | n | PF | 90% CI |
+|---|---|---|---|---|
+| early | zero | 1,761 | 1.054 | [0.928, 1.178] |
+| late | **zero** | 1,776 | **1.197** | **[1.070, 1.335]** |
+
+The late half excludes 1.0. **Three reasons this is not evidence:** four intervals were computed
+today (two instruments x two halves) at 90%, so under the null the chance of at least one excluding
+1.0 is `1 - 0.9^4 = 34%`; the exclusion is marginal at a lower bound of 1.070; and full-cost PF is
+0.585 against a 1.25 gate, so even taken at face value it is nowhere near a candidate.
+
+It is consistent with the 13 September decomposition, where XAU H1 `donchian` and `ema_cross` showed
+1.110 and 1.183 pre-cost while NAS100 showed nothing. **Recorded as a direction worth a future
+campaign, explicitly not as a result.**
+
+### What this test can and cannot do
+
+- **CAN answer:** is there a signal at all. The zero-cost interval either contains 1.0 or it does not.
+- **CANNOT answer:** did the signal change across the period. With ~1,100 trades per half the
+  interval is about +/-0.22 wide, so halves only separate if they differ by roughly 0.45 in profit
+  factor. **A fixture with a strong planted signal strengthening from 1.265 to 1.500 was still
+  reported as overlapping.** The change line is reported, never concluded.
+
+### Three design errors on the way, recorded because the pattern repeats
+
+1. **The first version fitted a trend to ten yearly profit factors.** On a fixture built as a true
+   null it reported "an edge emerged". Yearly PF from ~200 trades has a year-to-year sd of 0.27,
+   the same size as the effect, so a slope fitted to ten such points reports whichever way the noise
+   leans. Had it been run on real data first, it would have produced a finding.
+2. **The fixture was wrong twice, the same way both times:** built to resemble NAS100 rather than to
+   isolate the thing being tested. Giving it a 5.5x price rise made it trend, and **a sustained
+   uptrend is a real edge for a breakout strategy**, so the "null" had an edge by construction. The
+   correct null holds price flat and ramps volatility.
+3. **The verdict logic compared NaNs.** Asking for `session_orb` at H1, where it is not defined,
+   produced zero trades, and every NaN comparison being False sent the logic to its most confident
+   branch. It printed "a signal is present" on no data. Both now guarded.
+
+**A caveat that survives all of the above:** NAS100 rose 5.5x across the period. A long-biased
+breakout on a strongly trending index earns some of that as beta, which is not an edge in any sense
+that survives the index going sideways.
+
 ## Notes on specific results worth remembering
 
 - **The original gold ("Casper") strategy** showed a 52% win rate in its naive backtest. Under

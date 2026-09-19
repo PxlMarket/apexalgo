@@ -289,10 +289,33 @@ share of risk fell more than fivefold across the decade for reasons that have no
 strategy, and profitability rose steadily in step with it. Re-testing with a cost scaled to price
 removes about half that trend and leaves the other half unexplained.
 
-That does not rescue anything: 1.202, and 2021's 1.083, both fail the 1.25 bar. And the constant is
-not being changed, because it is a real measurement and the "fix" would happen to improve every
-result. What it means is that a ten-year backtest needs a cost model that knows which decade it is
-in, and building one is its own job.
+That does not rescue anything: 1.202, and 2021's 1.083, both fail the 1.25 bar.
+
+### And then the question underneath it (19 September 2026)
+
+If execution cost as a share of risk fell from roughly 200% to 39% across the decade, then a
+strategy with **no edge at all** would also improve, drifting upward toward the profit factor a coin
+flip returns. So each half of the studied period was re-run with every cost switched off.
+
+| half | profit factor, costs removed | 90% confidence interval |
+|---|---|---|
+| 2012-2016 | 1.059 | 0.911 to 1.221 |
+| 2017-2021 | 1.066 | 0.929 to 1.216 |
+
+Both contain 1.0. **With costs removed the profit factor moves by 0.007 across ten years, while the
+real-cost figure moves by 0.288.**
+
+There is no edge, and there never was. The decade of apparent improvement was the cost drag
+shrinking, and the live strategy's 1.202 is a coin flip surfacing rather than an edge emerging.
+
+That also settles the cost model: it was built, pre-registered, and closed as **not correctable with
+the available data**, which the pre-registration had listed in advance as a permitted outcome. The
+measurable half of slippage turned out to be negligible, and a better cost model cannot manufacture
+an edge that was never there.
+
+The only instrument showing anything before costs is gold, at 1.197 in its later half. Four such
+intervals were computed at 90% confidence, so seeing one exclude 1.0 by chance is a 34% event. It is
+recorded as a direction for a future test, not as a finding.
 
 ### Account size, and why the sizing was wrong
 

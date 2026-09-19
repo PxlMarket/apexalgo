@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 18 September 2026.
+Current as of 19 September 2026.
 
 ---
 
@@ -256,7 +256,21 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
 
-**`STOP_SLIPPAGE` has an era problem.** 4.0 points fixed is 46% of risk at NAS100's 2012 stop and 7%
+**THERE IS NO EDGE IN NAS100 session_orb, MEASURED DIRECTLY (19 Sep).** With every cost removed,
+zero-cost PF is 1.059 early and 1.066 late, both 90% intervals containing 1.0. Zero-cost moves
++0.007 across the decade while full-cost moves +0.288. The decade improvement is the cost drag
+shrinking, not a signal appearing, and `nas_orb`'s 1.202 is a coin flip surfacing. **Do not treat
+the live forward test as capable of validating an edge.** The stopping rule from 18 Sep is unchanged
+regardless, because pre-registration means thresholds do not move when the story changes.
+
+**The era-aware cost model is CLOSED as not correctable** (19 Sep), the outcome
+`docs/COST_MODEL_PREREG.md` listed as permitted. Gap component smaller than the 4.0 constant in
+every year, gap-based model fails condition 1, 2026 anchor is 7 fills. Moot anyway given the above.
+
+**Gold is the only instrument showing anything pre-cost**, 1.197 [1.070, 1.335] in its late half.
+34% chance of one such exclusion in four intervals under the null. A direction, not a result.
+
+**`STOP_SLIPPAGE` has an era problem, and it is REAL rather than an artefact.** 4.0 points fixed is 46% of risk at NAS100's 2012 stop and 7%
 at its 2021 one. Cost as a share of risk fell 5.4x across the decade, `corr(cost/R, PF) = -0.753`,
 and about half the apparent improvement in ORB profitability is that artefact. **Do NOT lower the
 constant**: it is measured, and the change would flatter every result. Build an era-aware model

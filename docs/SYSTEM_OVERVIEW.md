@@ -225,6 +225,16 @@ accounts used for the July forward test), `-005` (spare).
 - **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
   2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
   months. An audit file that starts counting the day it is written counts nothing that came before.
+- **A measurement tool needs a null and a positive control before it is trusted.** Three tools
+  written on 19 September gave confident wrong answers on fixtures: a trend fitted to yearly noise,
+  a "null" fixture that contained an edge by construction, and a verdict branch reached through NaN
+  comparisons. The funnel is held to this standard. The tools that measure it were not.
+- **A fixture built to RESEMBLE the data is not a fixture.** It has to isolate the thing being
+  tested. Giving a null series a realistic 5.5x price rise gave it a real edge, because a sustained
+  uptrend IS an edge for a breakout strategy.
+- **State a test's power before reading its output.** The edge test cannot detect a change in signal
+  smaller than about 0.45 profit factor. Without that written down, "no change detected" reads as a
+  finding rather than as silence.
 - **A fallback that does not log is a bug that hides.** Bug 17's first fix silently returned the
   original wrong value when its config lookup failed, so a deployed "fix" changed nothing and looked
   fine. Every fallback path should say which strategy failed and why. This matters most where the
@@ -494,7 +504,19 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   decide which wins. The manager watches that directory. **Not triggered today, one click away.**
   Reads should go through `read_configs()`, which keys on the name field; writes should resolve to
   the file that config came from (`_file`).
-- **TOP ITEM: build an era-aware execution cost model (13 September 2026, evening).**
+- **CLOSED 19 September 2026: the era-aware cost model is NOT CORRECTABLE**, which its
+  pre-registration (`docs/COST_MODEL_PREREG.md`) listed as a permitted outcome. The gap component is
+  smaller than the 4.0 slippage constant in every year on both instruments, so the measurable half
+  of slippage is negligible; a gap-based model fails pre-registered condition 1 by lowering costs in
+  every era; and the 2026 anchor is 7 paired stop fills. **More importantly it is moot:** with all
+  costs removed NAS100 session_orb sits at 1.059 and 1.066 in the two halves, both intervals
+  containing 1.0. There is no edge under the costs for a better model to reveal.
+- **TOP ITEM: strategy search, in the directions the evidence points.** Supply and demand zones
+  (wider stops mean a smaller cost fraction, the binding constraint the campaign found, and no
+  engine change), richer context filters (the current set is five options deep), scheduled
+  macro-calendar filters (backtestable, unlike breaking news), and cross-instrument signals (needs
+  engine work, `simulate()` takes one frame). Gold is the only instrument showing anything pre-cost.
+- **SUPERSEDED 19 September: build an era-aware execution cost model (13 September 2026, evening).**
   `STOP_SLIPPAGE` is 4.0 points fixed, measured from recent fills. On NAS100 that is **46% of risk
   at the 2012 stop distance and 7% at the 2021 one**, because the index rose 5.5x and the constant
   did not. Cost as a share of risk fell 5.4x across the decade for reasons unrelated to any

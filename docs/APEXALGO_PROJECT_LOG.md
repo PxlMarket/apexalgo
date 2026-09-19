@@ -379,7 +379,30 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 18 September 2026)
+## WHERE THINGS STAND (as of 19 September 2026)
+
+- **THE HEADLINE: there is no edge in NAS100 session_orb, and there never was.** With every
+  execution cost removed, zero-cost profit factor is 1.059 in the early half and 1.066 in the late
+  half, both 90% intervals containing 1.0. Zero-cost moves +0.007 across the decade while full-cost
+  moves +0.288. **The entire decade-long improvement is the cost drag shrinking, not a signal
+  appearing.** `nas_orb`'s 1.202 on 2024-25 is a coin flip surfacing.
+- **The era-aware cost model is closed as NOT CORRECTABLE**, the outcome its pre-registration listed
+  as permitted. The gap component is smaller than the 4.0 constant in every year (these CFDs barely
+  gap), so the measurable half is negligible; a gap-based model fails condition 1 by lowering costs
+  everywhere; and the 2026 anchor is 7 fills with a median of 0.40 and a mean of 9.50.
+- **The era effect is nonetheless REAL, not an artefact.** Spreads stayed flat in points while
+  NAS100 quintupled and its bar range grew 6.2x. Cost genuinely fell relative to risk taken. It
+  improved a coin flip's profit factor without ever giving it an edge.
+- **Gold is the only place anything pre-cost appears**, at 1.197 [1.070, 1.335] in the late half,
+  and it is not evidence: 34% chance of one such exclusion in four intervals under the null, a
+  marginal lower bound, and a full-cost PF of 0.585 against a 1.25 gate. A direction for a future
+  campaign, not a result.
+- **Three measurement tools gave confident wrong answers on fixtures before being fixed.** All
+  caught before touching real data. Principles 21 to 23.
+- **nas-orb remains live at 19 clean trades** with the stopping rule from 18 September unchanged, as
+  pre-registration required. Roughly 11 trades to the decision.
+
+### As of 18 September 2026
 
 - **nas-orb is at 19 clean trades, PF 0.62, and the stopping rule is now written down**: below PF
   1.00 at 30 trades means stop and archive; 1.00 to 1.25 gets one extension to 60; 1.25 or above
@@ -1874,6 +1897,71 @@ should be checked before any future unlock.
 
 ---
 
+## PHASE 20 - The cost model dies, and takes the edge question with it
+*(19 September 2026)*
+
+**Pre-registered first.** `docs/COST_MODEL_PREREG.md` was written and committed before a single
+measurement ran, because every plausible fix to the slippage constant makes backtests look better
+and that is the direction this project distrusts most. The outcome is the one that file listed as
+permitted.
+
+### The cost model: NOT CORRECTABLE
+
+Slippage was split into a GAP component (measurable from candles at every era) and an EXECUTION
+component (invisible in OHLC, assumed constant). Measuring the gap killed the design:
+
+**The 99th percentile gap is smaller than the 4.0 constant in every year, on both instruments.**
+Gold's session-open gap is 0.00 across all sixteen years. These are continuously traded CFDs and
+they barely gap, so the measurable half is almost none of the cost and the assumed half is nearly
+all of it. **That inverts the premise the whole approach rested on.**
+
+**Condition 1 failed on the first result.** A gap-based model lowers slippage in every year without
+exception, which is exactly the fingerprint the condition exists to catch.
+
+**Condition 2 could not be evaluated.** The transaction dump yields 7 paired NAS100 stop fills:
+median 0.40, mean 9.50, max 57.10. Real slippage is near zero most of the time and occasionally
+enormous, and 4.0 sits between median and mean. Seven observations cannot validate a constant.
+
+**The era effect is real and largely not an artefact.** Spreads stayed flat in points while NAS100
+quintupled and its bar range grew 6.2x, so cost genuinely shrank relative to risk taken. Cost/R
+falls under every candidate model and its correlation with yearly PF barely moves (-0.745 fixed,
+-0.697 proportional, -0.639 gap-based).
+
+### The finding that made it moot
+
+If cost/R fell from ~200% to 39%, a zero-edge strategy improves too, drifting toward its zero-cost
+profit factor of 1.0. Running each half with every cost removed:
+
+**NAS100, zero-cost PF 1.059 early and 1.066 late, both intervals containing 1.0. Zero-cost moves
++0.007 across the decade while full-cost moves +0.288.**
+
+**There is no edge, there never was, and the whole decade trend is the cost drag shrinking.** That
+closes `nas_orb` completely: 1.202 on the 2024-25 window is a coin flip surfacing, not an edge
+emerging. And it makes the cost model irrelevant to strategy selection, because a better cost model
+changes which years look bad and cannot manufacture an edge that was never there.
+
+XAU's late half came in at 1.197 with a 90% interval of [1.070, 1.335], excluding 1.0. **Not
+evidence:** four intervals were computed at 90%, so `1 - 0.9^4 = 34%` chance of at least one
+exclusion under the null; the exclusion is marginal; and full-cost is 0.585 against a 1.25 gate.
+Recorded as a direction for a future campaign, not as a result.
+
+### Three design errors, and they share a signature
+
+1. **A trend fitted to ten yearly profit factors reported "an edge emerged" on a true null.** Yearly
+   PF from ~200 trades has an sd of 0.27, the same size as the effect being looked for.
+2. **The fixture was wrong twice, both times built to resemble NAS100 rather than to isolate the
+   thing being tested.** A 5.5x price rise makes the series trend, and a sustained uptrend IS a real
+   edge for a breakout strategy, so the "null" had an edge by construction.
+3. **The verdict logic compared NaNs** and printed "a signal is present" on zero trades, because
+   every NaN comparison is False and the logic fell through to its most confident branch.
+
+All three were caught by testing against fixtures before running on real data. **The general lesson
+is that a measurement tool needs a null and a positive control before it is trusted**, the same
+standard the funnel itself is held to, and two of the three errors were in the control rather than
+the tool.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -1918,10 +2006,32 @@ should be checked before any future unlock.
     instantly on any strategy created without it.
 20. **Write the stopping rule before the data arrives.** A rule decided at 30 trades, with the result
     visible, is not a rule. And a threshold that moves when a cost model changes is not a benchmark.
+21. **A measurement tool needs a null and a positive control before it is trusted.** Three tools
+    written on 19 September gave confident wrong answers on fixtures: a trend fitted to noise, a
+    "null" that contained an edge by construction, and a verdict branch reached through NaN
+    comparisons. The funnel is held to this standard; the tools that measure it were not.
+22. **A fixture built to RESEMBLE the data is not a fixture.** It has to isolate the thing being
+    tested. Giving a null a realistic 5.5x price rise gave it a real edge, because a sustained trend
+    is an edge for a breakout strategy.
+23. **State a test's power before reading its output.** The edge test cannot detect a change in
+    signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
+    result reads as a finding rather than as silence.
 
 ## REMAINING / FUTURE
 
-**As of 13 September 2026 evening, the top item is a measurement job.** Build an era-aware execution
+**As of 19 September 2026, the top item is a strategy search, not a measurement job.** The cost
+model is closed and the no-edge finding makes it irrelevant to selection. What is left is that the
+campaign's 730 configs were six thin entry primitives on five instruments, all single-instrument
+signals, and the binding constraint it found was cost as a fraction of risk. The directions that
+follow from the evidence: **supply and demand zones** (structurally wider stops, so a smaller cost
+fraction, and no engine change needed), **richer context filters** (the current set is five options
+deep), **scheduled macro-calendar filters** (backtestable, unlike breaking news), and
+**cross-instrument signals** (needs engine work, since `simulate()` takes one frame).
+
+*(Superseded 19 September: the paragraph below made the cost model the top item. It was built,
+pre-registered, and closed as not correctable, and the no-edge finding made it moot for selection.)*
+
+**As of 13 September 2026 evening, the top item was a measurement job.** Build an era-aware execution
 cost model for decade-long backtests, from measured spread and slippage per era rather than inferred
 from profit factors. `STOP_SLIPPAGE` at 4.0 points fixed is 46% of R in 2012 and 7% in 2021 on the
 same instrument, so a ten-year average charges the early years a cost from a market that no longer

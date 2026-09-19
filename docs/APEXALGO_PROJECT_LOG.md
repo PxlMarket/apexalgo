@@ -379,7 +379,30 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 13 September 2026)
+## WHERE THINGS STAND (as of 18 September 2026)
+
+- **nas-orb is at 19 clean trades, PF 0.62, and the stopping rule is now written down**: below PF
+  1.00 at 30 trades means stop and archive; 1.00 to 1.25 gets one extension to 60; 1.25 or above
+  continues as a re-validation candidate. Thresholds fixed, and explicitly do not move if the
+  era-aware cost model changes the backtested benchmark. 19 trades decides nothing: breakeven win
+  rate is 29.9% and `P(4 or fewer wins in 19) = 28.5%`.
+- **Bug 17: every percentage on the dashboard was understated fivefold.** `compute_stats()`
+  hardcoded a 10,000 baseline against a real account of 1947.06. Max drawdown read 0.8% and is
+  actually 4.30%; gain read -0.68% and is -3.48%. Absolute figures were always correct. **The kill
+  switch was not affected** and reads `baseline_equity` from the config, which all three configs set
+  properly. Fixed and deployed.
+- **Three of the four anomalies raised that day were my own false alarms**, all from asserting a
+  discrepancy before reading the record that already answered it. Recorded in Phase 19 because the
+  rate matters when weighing anything else asserted the same way.
+- **The holdout is burned for part of the config space, not all of it.** `session_orb` on
+  `us_index` and `donchian`/`ema_cross`/`rsi_fade` on `metals`. `ibs` and `gap` are clean on both.
+  Scope table in `BACKTEST_LOG.md`, to be checked before any unlock.
+- **Infrastructure verified**: SSH is key-only (`sshd -T` resolves to `permitrootlogin
+  without-password`, `passwordauthentication no`, despite the raw `sshd_config` reading
+  `PermitRootLogin yes`), ufw allows only 22/80/443, and the dashboard's port 8090 is not exposed.
+  `dow-orb` and `spx-orb` are both `enabled: false`.
+
+### As of 13 September 2026
 
 - **THE HEADLINE (Phase 17): the first honest campaign on a corrected engine returned 0 survivors
   from 730 configs, and a cost decomposition rules out both an engine artefact and an edge hiding
@@ -1737,6 +1760,120 @@ a counterfactual invented for the purpose.
 
 ---
 
+## PHASE 19 — Bug 17, the stopping rule, and three of my own false alarms
+*(18 September 2026)*
+
+**What I set out to do:** decide whether to keep nas-orb running or stop it, and document where it
+stands. Four anomalies were raised against its dashboard figures. **Three of them were my own
+errors.** One was real and is Bug 17.
+
+### Bug 17 — every percentage on the dashboard was understated fivefold
+
+`compute_stats()` in `dashboard.py` built its equity curve from a hardcoded baseline:
+
+```python
+# equity curve from baseline
+base = 10000.0
+```
+
+10000.0 is `runner.py`'s default for an UNCONFIGURED strategy. It has nothing to do with a real
+account. nas-orb runs on a `baseline_equity` of 1947.06, so everything divided by that baseline was
+out by a factor of 5.14:
+
+| displayed | actual |
+|---|---|
+| gain -0.68% | **-3.48%** |
+| max drawdown 0.8% | **4.30%** |
+| monthly -0.1% / -0.57% | **-0.53% / -2.96%** |
+| equity curve starting at 10,000 | starting at 1,947.06 |
+
+Absolute figures were never affected, because none of them divide by a baseline: P&L, profit factor,
+win rate, expectancy, average win and average loss were all correct throughout.
+
+**The kill switch was NOT affected**, and that was the thing worth checking first. `runner.py` reads
+`baseline_equity` from the config for its drawdown calculation, and all three configs set it
+correctly (2000.36, 1947.06, 2029.60). The project's rule that displayed drawdown and the kill
+switch stay separate numbers held; one of the two was simply dividing by the wrong denominator.
+
+**The first fix was wrong and was deployed before anyone noticed.** It resolved the config through
+`config_path(name)`, which builds `<CONFIGS_DIR>/<name>.json`. On this deployment the config
+FILENAMES do not match the strategy names: `nas.json` holds `"name": "nas-orb"`. So the lookup found
+nothing, and a bare `except Exception` returned the 10000.0 default, meaning **the fix silently
+reproduced the exact bug it was meant to repair.** It was caught from a dashboard screenshot still
+reading 0.8% after deployment, not by any check built into the patch.
+
+The working fix resolves through `read_configs()`, which globs the directory and keys on the `name`
+FIELD INSIDE each file, which is the mapping the rest of the dashboard already used. Every fallback
+path now logs a warning naming the strategy and the reason. A silent fallback is what let the
+original bug survive for weeks: absolute figures stay correct, so nothing looks broken, and only the
+percentages quietly lie.
+
+Tested against a fixture replicating the VPS layout exactly (`configs/nas.json` containing
+`"name": "nas-orb"`, plus a stray `.bak` the glob must ignore), plus a strategy with no config and
+one with `baseline_equity: 0`. Both fall back and both log. A fake token in the fixture config
+confirmed nothing but `baseline_equity` is read and nothing from that file reaches the browser.
+
+Confirmed live on all three strategies: nas-orb 0.8% to **4.3%**, spx-orb 0.9% to **4.4%**, dow-orb
+0.2% to **0.8%**, each being the same peak-to-trough over the correct baseline.
+
+**A second, unrelated hazard found in the same code path and deliberately NOT fixed here:** the
+config save route still writes to `config_path(name)`. Editing nas-orb through the dashboard would
+therefore create `nas-orb.json` alongside the existing `nas.json`, both containing
+`"name": "nas-orb"`. `read_configs()` would load both and whichever the glob returns last would
+silently win, and the manager watches that directory. Not currently triggered, no `nas-orb.json`
+exists, but it is one click away. Left for its own change rather than folded into a display fix.
+
+**Latent version of the same thing:** `dashboard.py`'s strategy-creation form defaults
+`baseline_equity` to 10000.0, and `runner.py` defaults to the same. A strategy created without that
+field on a small account would have `peak_equity` seeded at 10,000, never exceed it, and compute
+drawdown as roughly 80% on the first balance read, tripping the 30% kill switch immediately. Not
+currently triggered because every config sets the field. Worth removing the default entirely.
+
+### Three false alarms, recorded because the rate matters
+
+1. **"The balance does not reconcile, GBP 52.93 is missing."** It reconciles. The strategy was reset
+   on 21 August with `baseline_equity` carried forward at 1947.06, and `1947.06 - 67.82 = 1879.24`
+   against a displayed 1879.25. I raised it before looking at the archived trade logs.
+2. **"The n=26 entry in the backtest log is mislabelled."** It is not. The table contains a row
+   reading `pooled profit factor | 0.93`, and the section already documented the 23 August clean
+   boundary and the Bug 9 reset that caused it. I sent the operator to the server to establish
+   something that was already written down. The only real improvement was a clarifying line on the
+   header, added as a clarification and explicitly not as a correction.
+3. **"nas-orb's 1.202 is unexplained"** (Phase 18, the previous session). A date-range mismatch,
+   closed in ten minutes once checked.
+
+A fourth, of a different kind: **the first fix for Bug 17 was shipped broken**, resolving configs by
+a filename convention that does not hold on this deployment, and failing silently into the original
+wrong value. Assumed rather than verified, and the verification was a screenshot from the operator.
+
+**The pattern in the first three: asserting a discrepancy before reading the available record.** Against
+Bugs 13 to 16, which were real and were found by reading code carefully, this is the opposite
+failure and it costs the operator time on the server for nothing.
+
+### The nas-orb stopping rule, recorded before the trades are observed
+
+19 trades as of 17 September. Average win 28.26 against average loss 12.06 is 2.34:1, so breakeven
+is a **29.9% win rate**. Observed 21% is four wins where 5.7 were expected, and
+`P(4 or fewer in 19 | p=0.299) = 28.5%`. That is not evidence of anything. The 0/6 on shorts is an
+11.9% event.
+
+**At exactly 30 clean trades: below PF 1.00 stop and archive; 1.00 to 1.25 gets ONE extension to 60
+and no more; 1.25 or above continues as a re-validation candidate.** Plus a circuit breaker at any
+count if live behaviour stops matching the backtest.
+
+**These thresholds are fixed and do not move**, including if the era-aware cost model raises
+nas-orb's backtested figure above 1.25. Full detail in `BACKTEST_LOG.md`.
+
+### Holdout scope
+
+The v2/v3 notebooks ran entirely inside the research holdout window, and the live strategies were
+selected on it. But that burns part of the config space, not all: `session_orb` on `us_index` and
+`donchian`/`ema_cross`/`rsi_fade` on `metals`. `ibs` and `gap` are clean on both families, and the
+crossover cases are clean in the family they were not tested on. Table in `BACKTEST_LOG.md`, and it
+should be checked before any future unlock.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -1773,6 +1910,14 @@ a counterfactual invented for the purpose.
 17. **A split date applied retrospectively does not create a clean holdout.** Setting `SPLIT_DATE` to
     2022 in September did not un-see the 2024-26 data the notebooks had already mined. An audit file
     that counts looks from the day it was written counts nothing.
+18. **Read the record before asserting a discrepancy.** Three "findings" on 18 September were my own
+    failure to check archives, tables and date ranges that already held the answer. Reading code
+    carefully found four real bugs; asserting from a dashboard screenshot found three phantoms.
+19. **A default is a bug waiting for a config to omit a field.** `baseline_equity` defaulting to
+    10000.0 in two separate places produced a fivefold display error, and would trip the kill switch
+    instantly on any strategy created without it.
+20. **Write the stopping rule before the data arrives.** A rule decided at 30 trades, with the result
+    visible, is not a rule. And a threshold that moves when a cost model changes is not a benchmark.
 
 ## REMAINING / FUTURE
 

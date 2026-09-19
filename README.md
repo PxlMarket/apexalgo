@@ -73,7 +73,9 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. **834 strategies tested, 0 survivors.** 80 in the original
+Live and forward-testing on demo. One strategy running (`nas-orb`), at 19 clean trades with a
+written stopping rule: below profit factor 1.00 at 30 trades it stops. **834 strategies
+tested, 0 survivors.** 80 in the original
 notebook search (3 selected, none surviving once the backtest engine was corrected in September
 2026), 24 in a risk-sweep grid that went uncounted for three months, and 730 in the first campaign
 on the corrected research package. See "The engine was wrong" and "The first honest campaign"

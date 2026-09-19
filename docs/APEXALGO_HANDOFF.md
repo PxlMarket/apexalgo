@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 13 September 2026.
+Current as of 18 September 2026.
 
 ---
 
@@ -235,6 +235,18 @@ first and refuses any pool containing an instrument with estimated rather than m
 0.576, best 1.011, positive Sharpe on 1 of 718. A cost decomposition (zero spread, zero slippage,
 zero financing) returns PF 1.004-1.070, which means the engine is clean AND there is no edge under
 the costs.
+
+**nas-orb: 19 clean trades, PF 0.62, STOPPING RULE IS WRITTEN AND FIXED.** At exactly 30 clean
+trades: below PF 1.00 stop and archive; 1.00 to 1.25 gets ONE extension to 60 and no more; 1.25+
+continues as a re-validation candidate. Circuit breaker at any count if live behaviour diverges from
+the backtest. **These thresholds do not move even if the era-aware cost model raises the backtested
+benchmark.** 19 trades decides nothing: breakeven win rate is 29.9% and P(4 or fewer wins in 19) is
+28.5%.
+
+**Bug 17 (18 Sep): the dashboard understated every percentage fivefold.** `compute_stats()`
+hardcoded a 10,000 baseline against a real `baseline_equity` of 1947.06. Max DD read 0.8%, actually
+4.30%. Gain read -0.68%, actually -3.48%. Absolute figures were always right. **The kill switch was
+NOT affected.** Fixed and deployed. Do not trust any percentage screenshotted before this date.
 
 **THE RESEARCH HOLDOUT IS NOT CLEAN for NAS100 and SPX500 ORB.** `SPLIT_DATE` is 2022-01-01 and the
 v2/v3 notebooks ran 2024-01 to 2026-06, entirely inside it. The "two looks" figure refers to the

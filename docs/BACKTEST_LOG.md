@@ -158,6 +158,11 @@ gap is entirely the size of session-close wins.
 
 ### Live comparison, clean count (1 September 2026, n=21)
 
+> *Clarifying note added 18 September 2026: the n=21 figures below are ALL THREE STRATEGIES
+> POOLED, as the `pooled profit factor` row states. They are not nas-orb alone. Nothing in
+> this section is wrong; the header just does not say so, and a later reader took it as a
+> single-strategy count. nas-orb alone had 11 trades at this point.*
+
 | metric | live (n=21) | backtest |
 |---|---|---|
 | win rate | 23.8% | 35-37% |
@@ -171,6 +176,9 @@ what variance produces. **The average win is the number to watch**: 1.10R (pre-f
 streak is variance; a persistent gap in win size is a bias. To be investigated at n=30 if unchanged.
 
 ### Live comparison at the 26-trade review (20 August 2026)
+
+> *Clarifying note added 18 September 2026: as above, n=26 is ALL THREE STRATEGIES POOLED.
+> nas-orb alone had 11 trades on this date. Same clarification, same reason.*
 
 | metric | live (n=26) | backtest |
 |---|---|---|
@@ -664,6 +672,95 @@ changes in how Oanda quoted the instrument, which the proportional model does no
 **New work this creates:** an era-aware execution cost model for decade-long backtests, built from
 measured spread and slippage per era rather than inferred from profit factors. It would raise
 early-year results, so it needs doing before it is needed rather than in service of a number.
+
+## nas-orb: live position and the stopping rule (18 September 2026)
+
+**The stopping rule is recorded here BEFORE the remaining trades are observed.** That is the only
+thing that makes it worth anything. Arriving at 30 trades without a written rule means negotiating
+with yourself once the answer is visible.
+
+### Where it stands, as of 17 September 2026
+
+```
+nas-orb   NAS100_USD   account ...-006   risk 0.75%   baseline_equity 1947.06
+
+trades        19            win rate     21%
+total P&L     -GBP 67.82    gain         -3.48%
+profit factor 0.62          expectancy   -GBP 3.57
+avg win       +GBP 28.26    avg loss     -GBP 12.06
+best          +GBP 49.14    worst        -GBP 18.39
+max drawdown  4.30%         current streak  3 losses
+longs won     4/13 (31%)    shorts won   0/6 (0%)
+balance       GBP 1,879.25
+```
+
+Balance reconciles: `1947.06 - 67.82 = 1879.24` against a displayed 1879.25, one penny of rounding.
+The `baseline_equity` of 1947.06 was set at the 21 August reset and carries the post-reset balance,
+which is why it is not a round 2000.
+
+### 19 trades cannot decide anything, and the arithmetic says so
+
+Average win 28.26 against average loss 12.06 is a 2.34:1 ratio, so **the breakeven win rate is
+29.9%**. Observed is 21%: four wins where 5.7 were expected.
+
+```
+P(4 or fewer wins in 19, if the true rate were 29.9%)  =  28.5%
+P(0 wins in 6 shorts,    if the true rate were 29.9%)  =  11.9%
+```
+
+A 28.5% event is not evidence. The 0/6 on shorts looks alarming and is not: six trades cannot
+distinguish a broken short side from ordinary luck. The project's own floor is ~30 trades, and that
+floor exists precisely for a moment like this, when the numbers look bad and there is an urge to act.
+
+### The rule
+
+**At exactly 30 clean trades on the current configuration:**
+
+| profit factor | action |
+|---|---|
+| **below 1.00** | **Stop and archive.** No extension, no discussion. |
+| **1.00 to 1.25** | **One extension to 60 trades. Exactly one.** At 60, below 1.25 means stop. |
+| **1.25 or above** | Continue, and it becomes a candidate for proper re-validation on the corrected engine, which it has never had. |
+
+**Circuit breaker, at any trade count:** stop immediately if behaviour stops matching the backtest.
+Order rejections, config drift, a risk gate failing, or the exit mix diverging from the backtest's
+roughly 55% stop / 45% session close / 0% target. That is a "something is broken" test, not a
+performance test, and it is independent of P&L.
+
+**The thresholds above are fixed as of today and do not move.** The era-aware cost model (see the
+outstanding items) may well raise nas-orb's BACKTESTED profit factor above 1.25. **That must not
+change the live rule.** A benchmark that moves in whichever direction keeps a strategy alive is not
+a benchmark.
+
+**Win size is deliberately excluded from the rule.** The shortfall in average win was investigated
+and closed on 12 September: there was never a live bias, the backtest mean was sitting in a tail.
+Re-admitting it here would re-litigate a settled question.
+
+### The framing that makes this easy
+
+**nas-orb's backtest is PF 1.202 against a 1.25 bar. It failed.** It is live because it was selected
+before the engine was corrected, not because it passed anything. The live test is therefore not
+validating an edge; it is checking whether something that already failed its backtest does anything
+surprising. Nothing about a pass at n=30 would make it a validated strategy.
+
+## Which parts of the holdout are actually spent (18 September 2026)
+
+`SPLIT_DATE` is 2022-01-01. The v2 and v3 notebooks ran 2024-01-01 to 2026-06-01, entirely inside
+it, and **the live strategies were SELECTED on that window, not merely examined on it**.
+
+But this burns part of the config space, not all of it. Mapping the 13 notebook strategies onto the
+campaign's families and entry primitives:
+
+| family | burned on 2024-2026 | still clean |
+|---|---|---|
+| `us_index` | `session_orb` (nas_orb, spx_orb). Also rsi2, tom and bb_squeeze, which are not campaign primitives but are still looks at that window. | `donchian`, `ema_cross`, `rsi_fade`, `ibs`, `gap` |
+| `metals` (XAU alone) | `donchian`, `ema_cross`, `rsi_fade`, plus a London ORB | `session_orb`, `ibs`, `gap` |
+
+The FX strategies in the notebook suite (EUR, GBP) are outside the campaign's instrument universe.
+
+**Check any future holdout unlock against this table first.** An unlock for `session_orb` on
+`us_index` is not out-of-sample evidence regardless of what `holdout_audit.jsonl` says, because that
+file was created after the data had already been mined.
 
 ## Notes on specific results worth remembering
 

@@ -184,6 +184,54 @@ def read_configs():
 
 
 
+def _baseline_equity(name, default=10000.0):
+    """The strategy's OWN starting equity, for percentage stats.
+
+    This is the same field runner.py reads for its drawdown kill switch, so the
+    displayed percentages and the kill switch agree on what 100% means.
+
+    Resolved through read_configs(), which keys on the "name" FIELD INSIDE each
+    config file. It deliberately does NOT use config_path(), because the config
+    FILENAMES do not match the strategy names on this deployment: nas.json holds
+    "name": "nas-orb". An earlier version of this function used config_path(),
+    silently found nothing, and fell back to the default, which is how the
+    original bug survived its own fix on 18 September 2026.
+
+    Only `baseline_equity` is used here. Nothing else from the config is read and
+    nothing from it reaches the browser.
+
+    Every fallback LOGS. A silent fallback is what hid this for weeks: the
+    absolute figures stay correct, so nothing looks broken, and only the
+    percentages quietly lie.
+    """
+    try:
+        cfg = read_configs().get(name)
+        if cfg is None:
+            app.logger.warning(
+                "baseline_equity: no config with name=%r found in %s. Falling "
+                "back to %s, so percentages for this strategy WILL BE WRONG.",
+                name, CONFIGS_DIR, default)
+            return default
+        if "baseline_equity" not in cfg:
+            app.logger.warning(
+                "baseline_equity: config %s has no baseline_equity field. "
+                "Falling back to %s, so percentages WILL BE WRONG.",
+                cfg.get("_file", name), default)
+            return default
+        v = float(cfg["baseline_equity"])
+        if v <= 0:
+            app.logger.warning(
+                "baseline_equity for %r is %s, which is not usable. Falling "
+                "back to %s.", name, v, default)
+            return default
+        return v
+    except Exception as e:
+        app.logger.warning(
+            "baseline_equity for %r failed (%s). Falling back to %s, so "
+            "percentages WILL BE WRONG.", name, e, default)
+        return default
+
+
 def compute_stats(name):
     """Build FXBlue-style stats from tradelog_<name>.csv. Returns dict or None."""
     import csv as _csv
@@ -218,8 +266,19 @@ def compute_stats(name):
     gross_loss = abs(sum(r["pnl"] for r in losses))
     total = sum(pnls)
 
-    # equity curve from baseline
-    base = 10000.0
+    # Equity curve from the strategy's OWN baseline, read from its config.
+    #
+    # This was hardcoded to 10000.0, which is runner.py's default for an
+    # UNCONFIGURED strategy and has nothing to do with a real account. On the
+    # ~GBP 1,947 nas-orb account it understated gain_pct, max_drawdown and every
+    # monthly percentage by a factor of five: 0.8% displayed against 4.30%
+    # actual, and -0.68% gain against -3.48%. Absolute figures were always
+    # correct; only the percentages were wrong. Found 17 September 2026.
+    #
+    # The kill switch was NOT affected: runner.py reads baseline_equity from the
+    # config already, and the configs set it correctly (1947.06 / 2000.36 /
+    # 2029.60). This was a display defect only.
+    base = _baseline_equity(name)
     eq = [base]
     for p in pnls:
         eq.append(eq[-1] + p)

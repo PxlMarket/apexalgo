@@ -225,6 +225,26 @@ accounts used for the July forward test), `-005` (spare).
 - **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
   2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
   months. An audit file that starts counting the day it is written counts nothing that came before.
+- **A fallback that does not log is a bug that hides.** Bug 17's first fix silently returned the
+  original wrong value when its config lookup failed, so a deployed "fix" changed nothing and looked
+  fine. Every fallback path should say which strategy failed and why. This matters most where the
+  absolute figures stay correct and only a derived percentage is wrong, because nothing looks broken.
+- **Verify a deploy by its effect, not by a clean restart.** `systemctl restart` succeeding proves
+  the file parses, not that it works. Bug 17's first fix restarted cleanly and did nothing.
+- **A hardcoded default is a bug waiting for a config to omit a field.** `baseline_equity` defaulted
+  to 10000.0 in `dashboard.py`'s stats function, its creation form, AND `runner.py`. On a GBP 1,947
+  account that made every displayed percentage five times too small for weeks. The same default in
+  the runner would seed `peak_equity` at 10,000 and trip the 30% kill switch on the first balance
+  read of any strategy created without the field.
+- **Read the record before asserting a discrepancy.** Three separate "findings" on 18 September were
+  failures to check an archive, a table and a date range that already held the answer, and each one
+  cost time on the server. Reading code carefully finds real bugs; asserting from a screenshot finds
+  phantoms.
+- **Check the resolved SSH config, not the file.** `/etc/ssh/sshd_config` reads
+  `PermitRootLogin yes` and has no `PasswordAuthentication` line, which looks alarming. Drop-ins
+  under `sshd_config.d/` override it. `sshd -T | grep -E "^permitrootlogin|^passwordauthentication"`
+  resolves to `without-password` and `no`. Anyone auditing the file alone will reach the wrong
+  conclusion.
 
 ## The research package (`apexalgo_research/`)
 
@@ -455,6 +475,25 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
+- **nas-orb: 19 clean trades, PF 0.62, stopping rule written (18 September 2026).** Below PF 1.00 at
+  30 trades means stop and archive; 1.00 to 1.25 gets exactly one extension to 60; 1.25 or above
+  continues as a re-validation candidate. Circuit breaker at any count if live behaviour diverges
+  from the backtest. **Thresholds are fixed and do not move if the cost model changes the
+  benchmark.** Detail in `BACKTEST_LOG.md`.
+- **The trade log has no financing column.** `date,direction,entry,stop_loss,take_profit,exit,units,
+  pnl,result,cumulative_pnl`. Harmless for nas-orb, which flattens at session close and holds
+  nothing overnight, and the balance reconciles to 1p leaving no room for a financing residual. **It
+  would silently understate live costs for any strategy that holds overnight**, while the backtest
+  charges financing. Add the column before running one.
+- **Remove the `baseline_equity` default of 10000.0** from `dashboard.py`'s creation form and
+  `runner.py`. It should be a required field. See Bug 17.
+- **`config_path()` assumes filename == strategy name, and it is not true on this deployment.**
+  Configs are `nas.json`, `spx.json`, `dow.json`, holding `"name": "nas-orb"` and so on. The config
+  SAVE route writes to `config_path(name)`, so using Edit on nas-orb would create a second file
+  `nas-orb.json` with the same `name`, `read_configs()` would load both, and the glob order would
+  decide which wins. The manager watches that directory. **Not triggered today, one click away.**
+  Reads should go through `read_configs()`, which keys on the name field; writes should resolve to
+  the file that config came from (`_file`).
 - **TOP ITEM: build an era-aware execution cost model (13 September 2026, evening).**
   `STOP_SLIPPAGE` is 4.0 points fixed, measured from recent fills. On NAS100 that is **46% of risk
   at the 2012 stop distance and 7% at the 2021 one**, because the index rose 5.5x and the constant

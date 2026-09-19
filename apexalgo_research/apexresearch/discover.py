@@ -43,16 +43,29 @@ from .engine import SizingSpec, config_hash
 #                      number, which is how it went missing.
 #   batch 9       13   batch 1 re-run on corrected engine v3. A different engine
 #                      on the same data is a different test, so these count.
+#   screens        4   edge_or_cost.py pre-screens run on real train+validation
+#                      data, 19 September 2026: session_orb on NAS100 M15 and
+#                      XAU M15, supply_demand on NAS100 M15 and XAU M15.
+#                      THESE COUNT. Each was an evaluation of a config against
+#                      this data, and each informed the decision about what to
+#                      test next. A screen that changes what gets tested is a
+#                      trial, and uncounted selection is exactly what the
+#                      deflated-Sharpe bar exists to catch. Four is negligible
+#                      against 950, which is the point: there is no cost to
+#                      counting them and a real cost to the habit of not.
 #   ------------------
-#   total        117
+#   total        121
 #
 # The counting rule: one trial is one (entry, filter, exit, family, gran,
 # params) evaluated against a given dataset, or in the notebook era one
-# strategy/parameter combination. Sensitivity NEIGHBOURS ARE EXCLUDED: they can
-# only reject a config, never be selected as one, so they carry no selection
-# risk. Holdout looks are counted separately in holdout_audit.jsonl.
+# strategy/parameter combination. Pre-screens count, on the reasoning above.
+# Sensitivity NEIGHBOURS ARE EXCLUDED: they can only reject a config, never be
+# selected as one, so they carry no selection risk. Holdout looks are counted
+# separately in holdout_audit.jsonl.
+#
+# EVERY FUTURE SCREEN GETS ADDED HERE BEFORE THE NEXT CAMPAIGN RUNS.
 # --------------------------------------------------------------------------
-PRIOR_TRIALS = 117
+PRIOR_TRIALS = 121
 PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 

@@ -33,6 +33,14 @@ written and no gate is involved.
 
   python edge_or_cost.py
   python edge_or_cost.py NAS100_USD M15
+  python edge_or_cost.py NAS100_USD M15 supply_demand
+
+USED AS A PRE-SCREEN: run this on a new primitive BEFORE putting it through the
+funnel. If the zero-cost interval contains 1.0 there is no signal to find and a
+full campaign would confirm that expensively. EVERY primitive screened counts as
+a trial, whether or not it goes on to the funnel: screening several and running
+only the best one is selection, and uncounted selection is how the
+deflated-Sharpe bar gets quietly undermined.
 """
 import sys
 from pathlib import Path
@@ -49,10 +57,26 @@ from apexresearch import strategies as S
 
 BALANCE = 2000.0
 
-CFG = {"entry": "session_orb", "filter": "none", "exit": "rr_session",
-       "family": "us_index", "gran": "M15",
-       "params": {"open_h": 9, "open_m": 30, "close_h": 16, "close_m": 0,
-                  "bar_min": 15, "rr": 10}}
+SESSION = {"open_h": 9, "open_m": 30, "close_h": 16, "close_m": 0}
+
+
+def cfg_for(entry: str, gran: str, family: str, rr: int = 10) -> dict:
+    """Build a config for ANY registered entry primitive, using its own declared
+    defaults and its FIRST variant.
+
+    Taking the first variant rather than the best one is deliberate. This is a
+    pre-screen, and screening several and keeping the best is selection. Every
+    primitive screened gets counted as a trial regardless of what it shows.
+    """
+    if entry not in S.ENTRIES:
+        raise SystemExit(f"unknown entry {entry!r}. Registered: "
+                         f"{', '.join(sorted(S.ENTRIES))}")
+    e = S.ENTRIES[entry]
+    params = dict(SESSION, rr=rr, bar_min=15)
+    params.update(e.get("defaults", {}))
+    params.update(e.get("variants", [{}])[0])
+    return {"entry": entry, "filter": "none", "exit": "rr_session",
+            "family": family, "gran": gran, "params": params}
 
 
 def to_mid(df: pd.DataFrame) -> pd.DataFrame:
@@ -65,10 +89,11 @@ def to_mid(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def main():
-    inst = sys.argv[1] if len(sys.argv) > 2 else "NAS100_USD"
+    inst = sys.argv[1] if len(sys.argv) > 1 else "NAS100_USD"
     gran = sys.argv[2] if len(sys.argv) > 2 else "M15"
+    entry = sys.argv[3] if len(sys.argv) > 3 else "session_orb"
     fam = "metals" if inst == "XAU_USD" else "us_index"
-    cfg = dict(CFG, family=fam, gran=gran)
+    cfg = cfg_for(entry, gran, fam)
 
     store = DataStore("data")
     df = store.load(inst, gran)
@@ -83,10 +108,10 @@ def main():
     # generate(): M5/M15/M30). Asking for it at H1 silently produces zero trades
     # and every downstream statistic becomes NaN, which an earlier version of
     # this script then compared against 1.0 and reported as a finding.
-    if cfg["entry"] == "session_orb" and gran not in ("M5", "M15", "M30"):
+    if cfg["entry"] in ("session_orb", "gap") and gran not in ("M5", "M15", "M30"):
         raise SystemExit(
-            f"session_orb is not defined at {gran}. Use M15, or edit CFG to a "
-            f"different entry. Refusing to run rather than return NaN.")
+            f"{cfg['entry']} is not defined at {gran} (see strategies.generate). "
+            f"Use M15. Refusing to run rather than return NaN.")
     strat = S.build(cfg)
     print(f"  costs: stop_slippage {base.stop_slippage}, "
           f"financing {base.fin_per_unit_night}, estimated={est}")

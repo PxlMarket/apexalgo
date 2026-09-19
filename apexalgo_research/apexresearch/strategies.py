@@ -81,6 +81,108 @@ def entry_session_orb(d, i, ctx, p):
     return {"dir": "SHORT", "sl": S["fh"], "entry_ref": row.bo}
 
 
+def _sd_zones(f, p):
+    """Precompute every supply/demand zone in a frame, vectorised.
+
+    A ZONE is a consolidation (the base) immediately followed by an impulsive
+    move away from it. The claim being tested is that price returning to that
+    base tends to continue in the impulse direction, because the move away
+    implies unfilled orders left behind.
+
+    NO LOOKAHEAD. The base ends at bar j and the impulse is bar j+1, so the
+    zone is only knowable once bar j+1 has CLOSED.
+
+    `ready` is j+2, NOT j+1. The impulse bar begins inside the base, so its own
+    low is trivially inside the zone and it would fire the entry immediately.
+    That is the DEPARTURE from the zone, not a return to it, and allowing it
+    turns the strategy into "buy the impulse" rather than "buy the retest".
+    Caught by a test where a zone broken clean through still fired, because it
+    had already fired on the impulse bar before the break happened.
+
+    Returns zones sorted by `ready`, which lets the entry keep a cursor instead
+    of rescanning the whole list on every bar.
+    """
+    n = int(p["base_n"])
+    atr = ind_atr(f, 14).values
+    hi = f["mh"].rolling(n).max().values
+    lo = f["ml"].rolling(n).min().values
+    mc = f["mc"].values
+    N = len(mc)
+    j = np.arange(n + 14, N - 1)
+    a = atr[j]
+    ok = np.isfinite(a) & (a > 0) & np.isfinite(hi[j]) & np.isfinite(lo[j])
+    ok &= (hi[j] - lo[j]) <= p["base_atr"] * a              # tight enough to be a base
+    move = mc[j + 1] - mc[j]
+    ok &= np.abs(move) >= p["impulse_atr"] * a              # and left it impulsively
+    j, move = j[ok], move[ok]
+    exp = int(p["expiry"])
+    return [{"dir": "LONG" if m > 0 else "SHORT", "lo": float(lo[k]), "hi": float(hi[k]),
+             "ready": int(k) + 2, "dies": int(k) + 2 + exp, "used": False}
+            for k, m in zip(j, move)]
+
+
+def entry_supply_demand(d, i, ctx, p):
+    """Supply and demand zones.
+
+    Base: `base_n` bars whose combined range is under `base_atr` x ATR.
+    Impulse: the next bar leaves it by more than `impulse_atr` x ATR.
+    Entry: price returns and touches the zone, traded in the impulse direction.
+    Stop: beyond the FAR edge of the zone, padded by `stop_buf` of its width.
+    A zone is used once, dies after `expiry` bars, and is invalidated if price
+    closes clean through it.
+
+    NOTE ON STOP WIDTH: the stop is roughly the zone width, which is capped at
+    `base_atr` x ATR. At base_atr 1.0 that is TIGHTER than donchian's 1.5 ATR,
+    not wider. The claim that supply/demand structurally widens stops, and so
+    shrinks cost as a fraction of risk, is therefore NOT free: it depends on
+    base_atr. That is why base_atr is a tested variant rather than a default.
+    """
+    S = ctx["scratch"]
+    key = f"sd_{p['base_n']}_{p['base_atr']}_{p['impulse_atr']}_{p['expiry']}"
+    if key not in S:
+        S[key] = _sd_zones(d.df if hasattr(d, "df") else d, p)
+        S[key + "_cur"] = 0
+        S[key + "_act"] = []
+    zones, act = S[key], S[key + "_act"]
+    cur = S[key + "_cur"]
+    while cur < len(zones) and zones[cur]["ready"] <= i:
+        act.append(zones[cur]); cur += 1
+    S[key + "_cur"] = cur
+    if not act:
+        return None
+    row = d.iloc[i]
+    atr = _scratch(d, ctx, "atr14", lambda x: ind_atr(x, 14))
+    if not np.isfinite(atr.iat[i]) or atr.iat[i] <= 0:
+        return None
+
+    keep, order = [], None
+    for z in act:
+        if z["used"] or i >= z["dies"]:
+            continue
+        w = z["hi"] - z["lo"]
+        if w <= 0:
+            continue
+        if z["dir"] == "LONG":
+            if row.mc < z["lo"]:                       # broken clean through
+                continue
+            if order is None and row.ml <= z["hi"]:    # returned and touched
+                z["used"] = True
+                order = {"dir": "LONG", "sl": z["lo"] - p["stop_buf"] * w,
+                         "entry_ref": row.ao}
+                continue
+        else:
+            if row.mc > z["hi"]:
+                continue
+            if order is None and row.mh >= z["lo"]:
+                z["used"] = True
+                order = {"dir": "SHORT", "sl": z["hi"] + p["stop_buf"] * w,
+                         "entry_ref": row.bo}
+                continue
+        keep.append(z)
+    S[key + "_act"] = keep
+    return order
+
+
 def entry_donchian(d, i, ctx, p):
     """Trend breakout: close above the highest high of the last N bars."""
     n = p["lookback"]
@@ -187,6 +289,25 @@ ENTRIES = {
     "session_orb": dict(
         fn=entry_session_orb, variants=[{}],
         defaults={"bar_min": 15}, neigh={}),
+    "supply_demand": dict(
+        fn=entry_supply_demand,
+        # base_atr is a VARIANT, not a default: it sets the zone width and so
+        # the stop distance, which is the whole question about whether this
+        # family improves cost as a fraction of risk. Test both, assume neither.
+        #
+        # These values were chosen on a SYNTHETIC RANDOM WALK, before any real
+        # data was touched, on one criterion: every config AND every sensitivity
+        # neighbour must produce a testable sample. The first set had
+        # base_atr 1.0 with an impulse_atr 3.0 neighbour, which yields ZERO
+        # zones in 20,000 bars. A neighbour with no trades scores PF 0 and fails
+        # gate_sensitivity, which would have read as "this edge is fragile" when
+        # the truth is "that neighbour is undefined". Picking parameters for
+        # sample size on synthetic data is not selection on outcome; doing it
+        # after seeing real results would be.
+        variants=[{"base_atr": 1.5}, {"base_atr": 2.5}],
+        defaults={"base_n": 3, "impulse_atr": 2.0, "expiry": 96, "stop_buf": 0.25},
+        neigh={"base_n": [2, 5], "impulse_atr": [1.5, 2.5],
+               "expiry": [48, 192], "stop_buf": [0.1, 0.5]}),
     "donchian": dict(
         fn=entry_donchian, variants=[{}],
         defaults={"lookback": 40, "stop_atr": 1.5},

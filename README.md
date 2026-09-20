@@ -74,8 +74,8 @@ never actually validated.
 ## Status
 
 Live and forward-testing on demo. One strategy running (`nas-orb`), at 19 clean trades with a
-written stopping rule: below profit factor 1.00 at 30 trades it stops. **834 strategies
-tested, 0 survivors.** 80 in the original
+written stopping rule: below profit factor 1.00 at 30 trades it stops. **1,081 hypotheses tested,
+0 survivors, and the search space is measurably empty** (see "The space is empty" below). 80 in the original
 notebook search (3 selected, none surviving once the backtest engine was corrected in September
 2026), 24 in a risk-sweep grid that went uncounted for three months, and 730 in the first campaign
 on the corrected research package. See "The engine was wrong" and "The first honest campaign"
@@ -316,6 +316,35 @@ an edge that was never there.
 The only instrument showing anything before costs is gold, at 1.197 in its later half. Four such
 intervals were computed at 90% confidence, so seeing one exclude 1.0 by chance is a 34% event. It is
 recorded as a direction for a future test, not as a finding.
+
+### The space is empty (19 September 2026)
+
+A seventh strategy family was added, supply and demand: a price consolidation followed by a sharp
+move away, traded when price returns to it. It was chosen because its stop sits beyond the edge of
+the zone, which should make it wider, and a wider stop means execution cost is a smaller share of
+what is risked. That was the binding constraint the previous campaign identified.
+
+The stop turned out not to be wider, which the code predicted before the run, so the parameter
+controlling it was made something the campaign tested rather than something the design assumed.
+
+**The campaign then said something more useful than its own result.** Adding the new family grew the
+search space by 30%, from 730 configurations to 950. The best profit factor found across the whole
+space did not move at all: 1.011, the identical configuration as before. The median moved from 0.576
+to 0.577. Per-trade Sharpe remained positive on exactly one configuration out of 938.
+
+**When a search space grows by a third and the best thing in it does not move, the space is empty.**
+
+That also corrects the earlier reading that execution cost was the obstacle. Gold at hourly
+resolution pays only 7.4% of its risk per trade in costs and still produces nothing, and with every
+cost removed everything tested sits at the profit factor a coin flip returns.
+
+Seven strategy families, five filters, three exits, two timeframes, five instruments, fourteen
+years, 1,081 counted hypotheses, zero survivors. The conclusion consistent with all of it is the
+ordinary one: **simple technical signals on highly liquid index CFDs at fifteen-minute and hourly
+resolution are efficiently priced.**
+
+What was built here is the ability to establish that, honestly, and to know the difference between
+a strategy that does not work and a measurement that is broken. Both were present at the start.
 
 ### Account size, and why the sizing was wrong
 

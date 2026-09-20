@@ -225,6 +225,14 @@ accounts used for the July forward test), `-005` (spare).
 - **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
   2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
   months. An audit file that starts counting the day it is written counts nothing that came before.
+- **A search space that does not move when you enlarge it is empty.** Adding 220 configs, a 30%
+  increase, left the best profit factor identical and the median unchanged in the third decimal.
+  That is stronger evidence than any individual failure, and it is the signal to stop rather than to
+  add an eighth primitive.
+- **Test the claim a primitive is added for.** `supply_demand` was added because its stops were
+  meant to be wider, shrinking the cost fraction that batch 10 identified as binding. The parameter
+  controlling that was made a tested variant rather than a default precisely so the claim would be
+  measured. It was not wider, and the primitive landed mid-pack.
 - **A measurement tool needs a null and a positive control before it is trusted.** Three tools
   written on 19 September gave confident wrong answers on fixtures: a trend fitted to yearly noise,
   a "null" fixture that contained an edge by construction, and a verdict branch reached through NaN
@@ -511,7 +519,15 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   every era; and the 2026 anchor is 7 paired stop fills. **More importantly it is moot:** with all
   costs removed NAS100 session_orb sits at 1.059 and 1.066 in the two halves, both intervals
   containing 1.0. There is no edge under the costs for a better model to reveal.
-- **TOP ITEM: strategy search, in the directions the evidence points.** Supply and demand zones
+- **TOP ITEM IS A DECISION, NOT A TASK (19 September 2026, end of day).** The space is measurably
+  empty: 1,081 hypotheses, 0 survivors, and adding `supply_demand` grew the space 30% while leaving
+  the best profit factor identical (1.011, same config) and the median unchanged (0.576 to 0.577).
+  Costs are not the constraint either: XAU H1 pays 7.4% of risk and still produces nothing, and with
+  all costs removed everything sits at a profit factor of 1.0. The three honest options are change
+  the space (daily bars, different instrument classes, longer holds), finish the live test on
+  nas-orb and decide about live capital, or accept the finding and stop. **"Search harder" is not
+  among them.**
+- **SUPERSEDED 19 September evening: strategy search, in the directions the evidence points.** Supply and demand zones
   (wider stops mean a smaller cost fraction, the binding constraint the campaign found, and no
   engine change), richer context filters (the current set is five options deep), scheduled
   macro-calendar filters (backtestable, unlike breaking news), and cross-instrument signals (needs

@@ -256,6 +256,12 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
 
+**THE SEARCH SPACE IS EMPTY, MEASURED (19 Sep evening).** Batch 11 added `supply_demand` and grew
+the space 30% (730 -> 950 configs). **The best PF did not move: 1.011, same config. Median 0.576 ->
+0.577. Sharpe positive on 1 of 938.** 1,081 hypotheses tested, 0 survivors. **Costs are NOT the
+constraint**: XAU H1 pays 7.4% of risk and still produces nothing. The top item is now a DECISION
+(change the space / finish the live test / stop), not a task. **"Search harder" is not an option.**
+
 **THERE IS NO EDGE IN NAS100 session_orb, MEASURED DIRECTLY (19 Sep).** With every cost removed,
 zero-cost PF is 1.059 early and 1.066 late, both 90% intervals containing 1.0. Zero-cost moves
 +0.007 across the decade while full-cost moves +0.288. The decade improvement is the cost drag

@@ -379,7 +379,24 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 19 September 2026)
+## WHERE THINGS STAND (as of 19 September 2026, end of day)
+
+- **1,081 hypotheses tested, 0 survivors, and the space is measurably empty.** Batch 11 added
+  `supply_demand` and 220 configs, a 30% larger search space. The best profit factor did not move
+  (1.011, same config), the median moved from 0.576 to 0.577, and per-trade Sharpe is positive on 1
+  of 938.
+- **Costs are NOT the binding constraint**, correcting the Phase 20 reading. XAU H1 pays 7.4% of
+  risk per trade and still produces nothing, and with all costs removed both instruments and both
+  strategy families sit at a profit factor of 1.0 with intervals containing it.
+- **The conclusion consistent with everything measured:** simple technical signals on liquid index
+  CFDs at M15 and H1 are efficiently priced. The untested directions (lead-lag, news calendar,
+  richer context) are lower probability than the tested ones and none of them changes the instrument
+  set, resolution or holding period.
+- **Pre-screens now count as trials** (`PRIOR_TRIALS` 117 to 121), because a screen that changes
+  what gets tested is a trial.
+- **nas-orb remains live at 19 clean trades** under the 18 September stopping rule, unchanged.
+
+### As of 19 September 2026, midday
 
 - **THE HEADLINE: there is no edge in NAS100 session_orb, and there never was.** With every
   execution cost removed, zero-cost profit factor is 1.059 in the early half and 1.066 in the late
@@ -1962,6 +1979,83 @@ the tool.
 
 ---
 
+## PHASE 21 - Supply and demand, and the shape of an empty space
+*(19 September 2026)*
+
+**950 configs, 105.5 minutes, zero survivors.** Cumulative trial count 1,081.
+
+### The hypothesis and why it was worth testing
+
+Phase 20 found cost as a fraction of risk was the binding constraint: 30.6% on NAS100 M15 against
+7.4% on XAU H1, the difference being stop width. Supply and demand stops beyond a zone edge, which
+should be structurally wider.
+
+**The expectation was wrong and the code recorded that before the run.** The stop is roughly the
+zone width, capped at `base_atr` x ATR, which at 1.0 is TIGHTER than donchian's 1.5. `base_atr`
+became a tested variant rather than a default, so the claim was measured instead of assumed. It did
+not hold: `supply_demand` landed mid-pack at a median PF of 0.580, below `donchian` at 0.725.
+
+### The finding
+
+**Adding 220 configs, a 30% larger search space, left the maximum PF at 1.011, the same config as
+before, and moved the median from 0.576 to 0.577.** Per-trade Sharpe positive on 1 of 938.
+
+When a space grows by 30% and the best result does not move at all, the space is empty.
+
+### Two things the primitive's tests caught before any campaign
+
+1. **The zone fired on the impulse bar itself.** The impulse begins inside the base, so its low is
+   trivially in the zone. That is the departure, not the retest, and it turned "buy the retest" into
+   "buy the impulse". Found because a zone broken clean through still fired: it had already
+   triggered. `ready` moved to j+2.
+2. **A sensitivity neighbour produced ZERO zones.** `impulse_atr` 3.0 at `base_atr` 1.0 yields
+   nothing in 20,000 bars. A neighbour with no sample scores PF 0 and fails `gate_sensitivity`,
+   which would have read as "this edge is fragile" when it meant "that neighbour is undefined".
+   Parameters were rechosen on a synthetic random walk, before any real data, on the single
+   criterion that every config and every neighbour produces a testable sample. **Choosing parameters
+   for sample size on synthetic data is not selection on outcome; doing it after seeing real results
+   would be**, and the distinction is written into the code.
+
+### Pre-screens now count as trials
+
+`PRIOR_TRIALS` went 117 to 121. Four `edge_or_cost.py` screens were run on real train+validation
+data, and each evaluated a config against this data and informed what got tested next. **A screen
+that changes what gets tested is a trial.** Four against 950 is negligible, which is precisely the
+point: there is no cost to counting them and a real cost to the habit of not.
+
+An estimate of 1,811 for the cumulative count was made before the run and was wrong; the real figure
+is 1,081, because the counter is hash-set based and 730 of the 950 configs were already on record.
+That idempotency was built deliberately in Phase 17 (Bug 16). The estimate forgot it.
+
+### Costs are not the binding constraint, correcting Phase 20
+
+Phase 20 read the campaign as cost-dominated. Phase 21 plus the zero-cost measurements say
+otherwise: **XAU H1 pays only 7.4% of risk per trade and still produces nothing**, and with every
+cost removed both instruments and both strategy families sit at a profit factor of 1.0 with
+intervals containing it. There is no edge being eaten by costs. There is no edge.
+
+### Where this leaves the project
+
+Seven entry primitives, five filters, three exits, two granularities, five instruments, fourteen
+years, 1,081 counted hypotheses, zero survivors, and direct measurement saying the failures are
+neither a cost artefact nor an engine artefact.
+
+**The reading consistent with all of it is that simple technical signals on highly liquid index CFDs
+at 15-minute and hourly resolution are efficiently priced.** That is the mainstream finance answer,
+and this project's own data now supports it rather than contradicting it.
+
+**The untested directions are lower probability than the tested ones, not higher.** Cross-instrument
+lead-lag is the most competed-for signal in existence. A news calendar conditions the same signals
+on different days. Context filters are more filtering. None changes the instrument set, the
+resolution, or the holding period, which is where the evidence points.
+
+**What was actually built is the ability to find this out.** Eight test suites, a funnel with
+working positive and negative controls, verified data with a measured real-quote boundary, honest
+trial accounting, and a pre-screen that costs minutes instead of hours. An idea can now be tested
+properly, which was not true a month ago. That holds regardless of the answer it returned.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -2013,13 +2107,36 @@ the tool.
 22. **A fixture built to RESEMBLE the data is not a fixture.** It has to isolate the thing being
     tested. Giving a null a realistic 5.5x price rise gave it a real edge, because a sustained trend
     is an edge for a breakout strategy.
-23. **State a test's power before reading its output.** The edge test cannot detect a change in
+23. **A search space that does not move when you enlarge it is empty.** Adding 220 configs, a 30%
+    increase, left the best profit factor identical and the median unchanged in the third decimal.
+    That is stronger evidence than any single failure.
+24. **Test the claim a primitive is added for, do not assume it.** Supply and demand was added
+    because its stops were supposed to be wider, shrinking the cost fraction. They were not wider,
+    the parameter controlling it was made a variant precisely so this would be measured, and the
+    answer was no.
+25. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
 
 ## REMAINING / FUTURE
 
-**As of 19 September 2026, the top item is a strategy search, not a measurement job.** The cost
+**As of 19 September 2026 end of day, the top item is a DECISION, not a task.** The search space
+has been measured and it is empty: 1,081 hypotheses, zero survivors, and a 30% enlargement that
+moved nothing. Three honest options, and none of them is "search harder":
+
+1. **Change the space.** Daily bars, different instrument classes, longer holding periods. Cost as a
+   fraction of risk collapses and the signals are genuinely different rather than variations on the
+   tested ones. Needs new data, new primitives, and a new campaign.
+2. **Stop searching and finish the live test.** Let nas-orb reach 30 clean trades under the rule
+   written on 18 September, close it out honestly, and decide whether to run live capital at all.
+3. **Accept the finding and stop.** 1,081 tested, nothing found, infrastructure documented and
+   working. That is a real answer and not a failure.
+
+*(Superseded 19 September evening: the paragraph below made a strategy search the top item, with
+supply and demand first. It was built, tested and run. It landed mid-pack, the wider-stop claim it
+was added to test did not hold, and the best result in the whole space did not move.)*
+
+**As of 19 September 2026 midday, the top item was a strategy search, not a measurement job.** The cost
 model is closed and the no-edge finding makes it irrelevant to selection. What is left is that the
 campaign's 730 configs were six thin entry primitives on five instruments, all single-instrument
 signals, and the binding constraint it found was cost as a fraction of risk. The directions that

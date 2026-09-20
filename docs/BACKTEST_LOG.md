@@ -29,6 +29,7 @@ used to check robustness, never to pick the best-looking variant.
 | 8 | Jun 2026 | US-open risk sweep (Dow/Russell/SPX across risk + target) | US30, SPX, US2000 | **24** (3 instruments x 2 rr x 4 risk levels; recorded as "re-sizing of batch 7" with no count until 13 Sep 2026) | 1: `dow_orb` (rr5, 0.25% risk, low-confidence) | apexalgo_us_risk_sweep.ipynb |
 | 9 | Sep 2026 | **Engine correction re-test.** Batches 1-8 ran on an engine with four defects, all predating survivor selection. Batch 1 re-run on the corrected engine v3. | NAS, SPX | 13 re-run | **0** | apexalgo_strategy_suite_v3.ipynb |
 | 10 | 13 Sep 2026 | **First campaign on the corrected research package.** Pooled funnel, 11 gates, no parameter grid. `us_index` + `metals` only: the other 13 instruments have estimated rather than measured execution costs and are refused by `gate_costs_measured`. | NAS, SPX, US30, US2000, XAU | **730** | **0** | `apexalgo_research/`, `data_tag data@split=2022-01-01@d850cab9` |
+| 11 | 19 Sep 2026 | **Supply and demand added, second campaign.** New `supply_demand` entry primitive: a base of `base_n` bars under `base_atr` x ATR, an impulse of `impulse_atr` x ATR away, entered on a return to the zone with the stop beyond its far edge. Added to test whether wider stops shrink cost as a fraction of risk, the binding constraint batch 10 found. | NAS, SPX, US30, US2000, XAU | **950** (220 new) | **0** | `apexalgo_research/`, `data_tag data@split=2022-01-01@d850cab9` |
 
 Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipynb
 
@@ -39,10 +40,16 @@ which went uncounted until 13 September 2026) plus 730 in the first research-pac
 (batch 10). **Re-tested on the corrected engine: 13** (batch 9).
 **Survivors: 0**
 
-**Cumulative hypothesis count feeding the deflated-Sharpe bar: 857** (117 notebook-era, which is
-80 + 24 + 13, plus 740 on record in `results.parquet`, which is the 730-config campaign plus 10
-smoke-test configs). Sensitivity neighbours are deliberately excluded from the count: they can only
-reject a config, never be selected as one, so they carry no selection risk.
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,081** (121 notebook-era, which is
+80 + 24 + 13 + 4 pre-screens, plus 960 distinct configs on record in `results.parquet`). Sensitivity
+neighbours are deliberately excluded: they can only reject a config, never be selected as one, so
+they carry no selection risk. **Pre-screens ARE counted**: each evaluated a config against this data
+and each informed what got tested next, and a screen that changes what gets tested is a trial.
+
+> The count is hash-set based, so re-running configs already on record adds nothing. An estimate of
+> 1,811 was made before batch 11 ran by naively adding 950 to the existing total; the real figure is
+> 1,081 because 730 of those 950 were already recorded. The idempotency is deliberate and was built
+> on 13 September (Bug 16); the estimate simply forgot it.
 
 > The figure "80 tested" appears throughout the earlier entries in this log and in the other docs.
 > It was always batches 1-7 only. It is not wrong as a description of those batches, but it is not
@@ -885,6 +892,88 @@ campaign, explicitly not as a result.**
 **A caveat that survives all of the above:** NAS100 rose 5.5x across the period. A long-biased
 breakout on a strongly trending index earns some of that as beta, which is not an edge in any sense
 that survives the index going sideways.
+
+## Batch 11: supply and demand, and what an empty space looks like (19 September 2026)
+
+**950 configs, 105.5 minutes, zero survivors.** 927 died at `profit_factor`; nothing reached gate 5.
+Cumulative trial count 1,081.
+
+### Why supply and demand was tested
+
+Batch 10 found the binding constraint was cost as a fraction of risk: 30.6% on NAS100 M15 against
+7.4% on XAU H1, with the difference being stop width. Supply and demand places its stop beyond the
+far edge of a zone, which was expected to be structurally wider than an ATR stop.
+
+**That expectation was wrong, and the code said so before the campaign ran.** The stop is roughly
+the zone width, which is capped at `base_atr` x ATR. At `base_atr` 1.0 that is TIGHTER than
+donchian's 1.5, not wider. `base_atr` was therefore made a tested variant (1.5 and 2.5) rather than
+a default, so the cost-fraction claim was measured instead of assumed.
+
+### The result
+
+| entry | n | median PF | max PF |
+|---|---|---|---|
+| donchian | 110 | **0.725** | **1.011** |
+| ema_cross | 110 | 0.657 | 0.955 |
+| **supply_demand** | **220** | **0.580** | **0.935** |
+| gap | 120 | 0.579 | 0.767 |
+| session_orb | 70 | 0.559 | 0.707 |
+| ibs | 110 | 0.508 | 0.756 |
+| rsi_fade | 198 | 0.443 | 0.758 |
+
+Supply and demand landed mid-pack, below `donchian` and `ema_cross`, and the wider-stop claim did
+not materialise.
+
+**The number that matters most is one that did not change.** Adding 220 configs, a 30% increase in
+the search space, left the maximum at **1.011**, the same `donchian/lowvol/time_stop` config as
+batch 10, and moved the median from 0.576 to **0.577**. Per-trade Sharpe is positive on **1 of 938**
+configs, the same one.
+
+**When a search space grows by 30% and the best result does not move at all, that is what an empty
+space looks like.**
+
+### Pre-screened first, and the screen was right
+
+`edge_or_cost.py` was run on `supply_demand` before the campaign, on both instruments:
+
+| instrument | half | zero-cost PF | 90% CI |
+|---|---|---|---|
+| NAS100 M15 | early | 1.023 | [0.758, 1.318] |
+| NAS100 M15 | late | 0.862 | [0.638, 1.098] |
+| XAU M15 | early | 1.116 | [0.929, 1.311] |
+| XAU M15 | late | 0.960 | [0.760, 1.185] |
+
+All four contain 1.0: a coin flip before a penny of cost. The campaign confirmed it across 220
+configs. **The screen cost minutes and the campaign cost 105 minutes**, which is the argument for
+screening first, but the campaign is what produced the recorded denominator.
+
+Note the screen's power is weaker here than for `session_orb`: 438 and 444 trades per half against
+1,100, so intervals are +/-0.28 wide. **It rules out a large edge, not a modest one.**
+
+### Costs are NOT the binding constraint, which corrects batch 10's reading
+
+Batch 10 concluded that cost as a fraction of risk was what killed everything. Batch 11 plus the
+zero-cost measurements say otherwise: **XAU H1 pays only 7.4% of risk per trade and still produces
+nothing.** At 7.4% a real edge would show. And with every cost removed, both instruments and both
+strategy families sit at a profit factor of 1.0 with intervals containing it.
+
+**There is no edge being eaten by costs. There is no edge.**
+
+### What has now been tested
+
+Seven entry primitives, five filters, three exits, two granularities, five instruments, fourteen
+years, 1,081 counted hypotheses, zero survivors. The zero-cost measurement says the failures are not
+a cost artefact and not an engine artefact.
+
+The reading consistent with all of it: **simple technical signals on highly liquid index CFDs at
+15-minute and hourly resolution are efficiently priced.** That is the mainstream finance answer and
+this project's own data now supports it.
+
+**The remaining untested directions are LOWER probability than the ones already tested, not higher.**
+Cross-instrument lead-lag between NAS and SPX is the most competed-for signal that exists. A news
+calendar filter conditions the same signals on different days. Richer context filters are more
+filtering of the same signals. None of them changes the instrument set, the resolution, or the
+holding period, which is where the evidence points.
 
 ## Notes on specific results worth remembering
 

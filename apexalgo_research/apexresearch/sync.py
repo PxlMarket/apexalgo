@@ -28,6 +28,14 @@ def main():
     # Measured-cost families only by default. Syncing eu_index/apac_index pulls
     # 13 instruments the funnel will refuse to use (gate_costs_measured).
     ap.add_argument("--families", default="us_index,metals")
+    # --instruments bypasses FAMILIES entirely, for exploratory work on a
+    # universe the funnel does not (yet) know about. Nothing fetched this way is
+    # usable by discover.py: it has no family, no measured costs, and no
+    # verified DATA_START, so gate_costs_measured would refuse it anyway. It
+    # exists so a cheap screen can be run before deciding whether a universe is
+    # worth building properly.
+    ap.add_argument("--instruments", default=None,
+                    help="comma list, e.g. EUR_USD,BCO_USD. Overrides --families.")
     ap.add_argument("--env", default="practice", choices=["practice", "live"])
     a = ap.parse_args()
 
@@ -43,7 +51,13 @@ def main():
         start = None          # DataStore.sync falls back to start_for(inst)
     else:
         start = a.start if "T" in a.start else a.start + "T00:00:00Z"
-    insts = [i for f in a.families.split(",") for i in FAMILIES[f]]
+    if a.instruments:
+        insts = [i.strip() for i in a.instruments.split(",") if i.strip()]
+        print("  NOTE: --instruments bypasses FAMILIES. These are for screening")
+        print("        only; they have no verified DATA_START and no measured")
+        print("        execution costs, so the funnel will refuse them.")
+    else:
+        insts = [i for f in a.families.split(",") for i in FAMILIES[f]]
     grans = a.grans.split(",")
 
     print(f"syncing {len(insts)} instruments x {len(grans)} granularities")

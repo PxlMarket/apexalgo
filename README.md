@@ -74,8 +74,8 @@ never actually validated.
 ## Status
 
 Live and forward-testing on demo. One strategy running (`nas-orb`), at 19 clean trades with a
-written stopping rule: below profit factor 1.00 at 30 trades it stops. **1,081 hypotheses tested,
-0 survivors, and the search space is measurably empty** (see "The space is empty" below). 80 in the original
+written stopping rule: below profit factor 1.00 at 30 trades it stops. **1,132 hypotheses tested,
+0 survivors, across four structurally different approaches** (see "Four approaches, all empty" below). 80 in the original
 notebook search (3 selected, none surviving once the backtest engine was corrected in September
 2026), 24 in a risk-sweep grid that went uncounted for three months, and 730 in the first campaign
 on the corrected research package. See "The engine was wrong" and "The first honest campaign"
@@ -345,6 +345,49 @@ resolution are efficiently priced.**
 
 What was built here is the ability to establish that, honestly, and to know the difference between
 a strategy that does not work and a measurement that is broken. Both were present at the start.
+
+### Four approaches, all empty (20 September 2026)
+
+The natural objection to all of the above is that profitable traders plainly exist, so something
+must work. Rather than argue with that, two further approaches were tested, chosen specifically
+because they change something structural rather than adding complexity to what had already failed.
+
+**Ranking instead of timing.** Instead of asking whether to be long one index right now, rank thirty
+instruments across stock indices, metals, energy, agriculture and currencies by their strength
+relative to each other, hold the strongest, short the weakest, and rebalance monthly on daily data.
+This is cross-sectional momentum, one of a handful of effects with decades of independent academic
+support. Result: a Sharpe ratio of -0.125, indistinguishable from zero. Nineteen of the thirty
+instruments turned out to carry years of fabricated early history, caught and removed per
+instrument before the test ran.
+
+**Switching strategies by market condition.** A trader who uses different strategies depending on
+how the market is behaving could have a real edge that averages out to nothing overall, profitable
+in calm markets and losing in volatile ones. So every strategy was re-measured separately in each
+combination of calm or volatile and rising or falling. Result: in no combination, on either
+instrument, does any strategy beat what pure noise produces in the same conditions.
+
+That last test took four attempts to build correctly, and **every broken version reported a
+discovery.** Comparing against a profit factor of 1.0 found edges in pure random data, because
+sizing stops from volatility while also sorting trades by volatility inflates the result on its own.
+A replacement comparison built from reshuffled real data accidentally added a small price gap
+between every bar, which made the noise look so bad that the real data beat it everywhere. A
+statistical threshold was too loose for the sample size. And the corrected version was not delivered
+to the machine running it, so two further runs quietly used the broken one.
+
+| approach | result |
+|---|---|
+| technical signals, fifteen-minute and hourly | profit factor 1.0 with all costs removed |
+| supply and demand zones | no improvement; best result in the whole space unchanged |
+| ranking thirty instruments, daily | Sharpe -0.125, indistinguishable from zero |
+| switching strategies by market condition | nothing beats noise in any condition |
+
+**This does not show that profitable trading is impossible.** It shows that mechanical rules applied
+to price charts, on these instruments, at these timeframes, with a small account, contain nothing
+this data can detect. What profitable traders more plausibly have is information that never appears
+on a chart, such as order flow and market depth; capital that opens different instruments and
+structures; faster or cheaper execution; or luck that neither they nor anyone watching can tell apart
+from skill over a few hundred trades. Retail CFD providers are required to publish the share of
+their clients' accounts that lose money, and it is typically 70 to 80%.
 
 ### Account size, and why the sizing was wrong
 

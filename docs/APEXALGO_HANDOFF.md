@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 19 September 2026.
+Current as of 20 September 2026.
 
 ---
 
@@ -255,6 +255,18 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
+
+**FOUR AXES TESTED, ALL EMPTY (20 Sep).** Added: cross-sectional momentum on daily bars across 30
+instruments (Sharpe -0.125, CI contains 0), and regime switching between strategies (no cell beats a
+calibrated surrogate null on NAS100 or XAU). Cumulative trial count **1,132**, `PRIOR_TRIALS` = 172.
+
+**If you touch `regime_null.py`: NEVER compare its cells against 1.0.** Stops sized from ATR plus
+regimes classified from ATR inflate null PF to 1.1+ with no edge. The surrogate MUST keep
+`open[i] == close[i-1]` (real M15 bars are contiguous to the tick) or the null collapses to ~0.73
+and everything beats it. **Sanity check: null means must sit near 1.0.** If they don't, stop.
+
+**Verify every delivered file by checksum before running it.** Two regime runs used a broken version
+because the fix was never presented for download.
 
 **THE SEARCH SPACE IS EMPTY, MEASURED (19 Sep evening).** Batch 11 added `supply_demand` and grew
 the space 30% (730 -> 950 configs). **The best PF did not move: 1.011, same config. Median 0.576 ->

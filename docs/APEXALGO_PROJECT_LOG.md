@@ -379,7 +379,25 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 19 September 2026, end of day)
+## WHERE THINGS STAND (as of 20 September 2026)
+
+- **Four genuinely different axes tested, all empty, each with a working control.** Technical
+  signals intraday (zero-cost PF 1.0), supply and demand (mid-pack, best in space did not move),
+  cross-sectional momentum on daily bars across 30 instruments (Sharpe -0.125), regime switching
+  between strategies (no cell beats a calibrated null on either instrument).
+- **Regime switching specifically is answered:** there is nothing to switch between. A large
+  regime-dependent edge is ruled out clearly on gold and marginally on NAS100.
+- **The honest answer to "profitable traders exist, so why can't we":** mechanical OHLC rules on
+  these instruments at these resolutions with this account contain nothing detectable. Profitable
+  traders more likely have information outside the candle, capital, an execution edge, or luck.
+  Retail CFD providers publish 70 to 80% of accounts losing.
+- **It took four attempts to build a trustworthy null for the regime test**, and each broken version
+  produced false findings. Principles 25 to 29.
+- **Cumulative trial count 1,132.** `PRIOR_TRIALS` 121 to 172 for the cross-sectional screen and
+  the 50 regime cells.
+- **nas-orb remains live** under the 18 September stopping rule, unchanged.
+
+### As of 19 September 2026, end of day
 
 - **1,081 hypotheses tested, 0 survivors, and the space is measurably empty.** Batch 11 added
   `supply_demand` and 220 configs, a 30% larger search space. The best profit factor did not move
@@ -2056,6 +2074,77 @@ properly, which was not true a month ago. That holds regardless of the answer it
 
 ---
 
+## PHASE 22 - Four axes, all empty, and a null that took four attempts
+*(20 September 2026)*
+
+**The question:** profitable traders exist, so what stops this system finding what they have? And a
+trader was described who switches strategies by market condition: is that workable?
+
+The honest route was to test what is genuinely DIFFERENT from what had failed, not more elaborate
+versions of it. Two more axes were tested, making four in all.
+
+### Cross-sectional momentum on daily bars
+
+Time-series to cross-sectional, intraday to daily with a monthly rebalance, five instruments to
+thirty across five asset classes. One of about four anomalies with decades of out-of-sample support,
+published Sharpe 0.3 to 0.6.
+
+**Zero-cost Sharpe -0.125, interval [-0.533, 0.288].** Nothing. Nineteen of the thirty instruments
+carried backfilled synthetic history, caught and trimmed per instrument by measuring each one's
+zero-spread share. Cost fell to 10.4 bp per rebalance, about 1.25% a year, so the daily axis does
+collapse the cost problem, just not to zero.
+
+**Measured limits:** a planted Sharpe of 0.30 was not detected, so the screen resolves only about 0.43
+and above; the lower half of the plausible range is below its resolution. And eighteen instruments
+start in 2013, so the first third of the sample is really a nine-name currency test.
+
+### Regime switching
+
+Everything measured so far was unconditional. A strategy with an edge in one regime and an equal
+disadvantage in another averages to exactly 1.0, so the unconditional result did not rule regime
+dependence out. Seven entries, costs zero, four mutually exclusive volatility-by-trend cells, scored
+against a calibrated surrogate null.
+
+**No cell beats its null on either instrument.** Largest |z| 2.43 on NAS against 3.29 needed, 2.71 on
+gold against 3.25. Regime switching has nothing to switch between.
+
+Planted phi -0.35 mean reversion was missed at z 2.20 on 120,000 bars; scaled to these frames it
+would score ~3.0 on NAS and ~3.9 on gold. So a large regime effect is ruled out clearly on gold and
+marginally on NAS, and a moderate one is not.
+
+### Four attempts to build a null worth trusting
+
+**Every one of these produced a false finding before it was caught.**
+
+1. **Baseline of 1.0.** On a pure random walk, four cells passed Bonferroni at profit factors near 1.2,
+   reproducibly. Stops sized from ATR plus regimes classified from ATR, with ATR mean-reverting, means
+   stops set in elevated volatility are too wide for what follows. On the real runs, 15 of 49 cells
+   had a NULL profit factor above 1.05. The naive test would have flagged all of them.
+2. **Contiguity.** Real M15 bars have `open[i] == close[i-1]` to the tick. The surrogate put a gap in
+   32.6% of bars averaging 3 points; the engine fills at the next open; null PF collapsed to 0.73 and
+   **real data "beat" it in eight cells across two instruments.** The 0.73 was visible in the output
+   and should have stopped interpretation on sight. It did not, the first time.
+3. **Normal instead of Student-t.** With 6 surrogates a true-null cell scored -3.84 on an sd of 0.018.
+4. **Never delivered.** The fixed file was copied to outputs but never presented for download, so two
+   further real-data runs used the broken version. Caught from a threshold still reading 2.89 and null
+   means still reading 0.73. **Deploys are now checked by checksum before running.**
+
+### What four empty axes are evidence of
+
+Technical signals intraday, supply and demand, cross-sectional momentum daily, regime switching. Each
+chosen because it differed from what had already failed, each with a working control, each empty.
+**The remaining routes are lower probability than these.** Lead-lag between NAS and SPX is the most
+competed-for signal that exists. News calendars and context filters condition the same signals.
+
+This does not show profitable trading is impossible. It shows mechanical OHLC rules on these
+instruments at these resolutions with this account contain nothing detectable. What profitable
+traders more likely have is information outside the candle (order flow, depth, positioning), capital
+that opens other instruments and structures, an execution edge, or luck indistinguishable from skill
+over a few hundred trades. **Retail CFD providers publish that typically 70 to 80% of accounts lose
+money.**
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -2114,13 +2203,35 @@ properly, which was not true a month ago. That holds regardless of the answer it
     because its stops were supposed to be wider, shrinking the cost fraction. They were not wider,
     the parameter controlling it was made a variant precisely so this would be measured, and the
     answer was no.
-25. **State a test's power before reading its output.** The edge test cannot detect a change in
+25. **A null that disagrees with a measurement you already trust is the thing that is broken.**
+    `edge_or_cost.py` had established zero-cost PF near 1.0 on NAS100. The first surrogate null came
+    back at 0.73. That contradiction was visible before any interpretation and should have stopped
+    it. Check the control against what is already known before reading anything scored against it.
+26. **Never compare against a theoretical baseline when conditioning changes the baseline.**
+    Conditioning on volatility while sizing stops from volatility moves the null profit factor to
+    1.1 or more with no edge present. Measure the null; do not assume it.
+27. **A surrogate must preserve every structural property the engine depends on.** The engine fills
+    at the next bar's open, so bar contiguity is not a detail. A surrogate that broke it charged
+    every null trade a cost the real series never pays.
+28. **Verify a file reached the machine before running it.** Two runs on a broken tool happened
+    because a fix was copied to an outputs folder and never presented. A checksum costs seconds.
+29. **Test what is genuinely different, not what is more elaborate.** Four axes were each chosen to
+    change something structural: horizon, cross-section, conditioning, stop geometry. Adding
+    conditions to the same signal on the same bars would have raised the trial count and lowered
+    the evidence per hypothesis.
+30. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
 
 ## REMAINING / FUTURE
 
-**As of 19 September 2026 end of day, the top item is a DECISION, not a task.** The search space
+**As of 20 September 2026, the decision stands and has more evidence behind it.** Two further axes
+(cross-sectional momentum, regime switching) were tested after it was written and both came back
+empty. The three options are unchanged: change the space more radically than any axis tested so far
+(different data types, not different rules on the same bars), finish the live test on nas-orb, or
+accept the finding and stop.
+
+**As of 19 September 2026 end of day, the top item was a DECISION, not a task.** The search space
 has been measured and it is empty: 1,081 hypotheses, zero survivors, and a 30% enlargement that
 moved nothing. Three honest options, and none of them is "search harder":
 

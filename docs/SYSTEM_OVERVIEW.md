@@ -225,6 +225,19 @@ accounts used for the July forward test), `-005` (spare).
 - **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
   2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
   months. An audit file that starts counting the day it is written counts nothing that came before.
+- **A null that disagrees with something already measured is the broken part.** The first regime
+  null returned a profit factor of 0.73 on NAS100, where `edge_or_cost.py` had already established
+  about 1.0. That contradiction was on screen before anything was interpreted and was not acted on
+  until the second run. Check the control against known results first.
+- **Do not use a theoretical baseline when the conditioning moves it.** Sizing stops from ATR while
+  classifying regimes from ATR pushes the null profit factor to 1.1 or more with no edge. On the real
+  runs 15 of 49 cells had a null above 1.05. Measure the null.
+- **A surrogate must preserve what the engine depends on.** Fills happen at the next bar's open, so
+  bar contiguity matters. A surrogate that broke it charged every null trade a jump the real data
+  never pays.
+- **Verify a file arrived before running it.** A fix was copied to the outputs folder and never
+  presented, and two real-data runs used the broken version. `certutil -hashfile <path> MD5` against
+  the expected checksum, every time.
 - **A search space that does not move when you enlarge it is empty.** Adding 220 configs, a 30%
   increase, left the best profit factor identical and the median unchanged in the third decimal.
   That is stronger evidence than any individual failure, and it is the signal to stop rather than to
@@ -293,6 +306,10 @@ data or results directories.
 | `cost_decomposition.py` | Re-runs a config with spread, slippage and financing switched off in turn. Separates "costs dominate" from "the engine is wrong". | 13 Sep |
 | `nas_gap.py` | Attributes the difference between two PF figures one variable at a time: pooled vs single instrument, rr, sizing, and year by year. | 13 Sep |
 | `cost_era.py` | Tests whether a multi-year trend in profitability is real or an artefact of a cost constant fixed in points on an instrument that trended. | 13 Sep |
+| `cost_gaps.py` | Measures the gap component of stop slippage per era from candle data. Found it smaller than the slippage constant in every year. | 19 Sep |
+| `edge_or_cost.py` | Pre-screen for any registered entry: zero-cost profit factor per half with a day-blocked bootstrap interval. Answers whether a signal exists at all before a campaign is spent on it. | 19 Sep |
+| `xsec_screen.py` | Cross-sectional momentum on daily bars across a wide universe. Standalone: no engine, no funnel. Measures each instrument's real-quote start itself and prints its own minimum detectable Sharpe. | 20 Sep |
+| `regime_null.py` | Zero-cost profit factor per (entry, volatility x trend regime), scored against a SURROGATE null that preserves bar contiguity and volatility structure. Student-t on the estimated sd. **Never compare it against 1.0**; see Phase 22. | 20 Sep |
 
 Tests are standalone scripts, **not pytest**: each ends in a module-level `raise SystemExit`, which
 crashes collection. Run `python tests\<name>.py`, one at a time.
@@ -307,6 +324,7 @@ crashes collection. Run `python tests\<name>.py`, one at a time.
 | `test_funnel_e2e.py` | a zero-edge universe produces 0 survivors (~4 min) |
 | `test_review_fixes.py` | the sensitivity gate is not vacuous; BH runs over the full trial count |
 | `test_wf_and_clustering_fixes.py` | walk-forward windows are calendar spans; DSR and bootstrap cluster by day; `costs_measured` gate |
+| `test_supply_demand.py` | no lookahead (the impulse bar cannot fire its own zone); zones fire once, expire, and die when broken; every sensitivity neighbour produces a sample |
 
 Run artefacts:
 
@@ -316,6 +334,7 @@ Run artefacts:
 | `results/results.parquet` | no | working file, regenerable, binary. Git would store a full copy per campaign. |
 | `results/dashboard.json` | no | derived and disposable, per `discover.py`'s own docstring |
 | `campaign_log.txt` | **yes** | raw console record of a 72-minute run. Costs 4KB. |
+| `campaign_log_sd.txt` | **yes** | the same, for batch 11 (supply and demand, 105 minutes) |
 | `data/*.parquet` | no | 2.26M bars, hundreds of MB, regenerable from Oanda in about an hour |
 
 **Design principle: deep, not broad.** A config is (entry, filter, exit, family, granularity) at
@@ -519,6 +538,15 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   every era; and the 2026 anchor is 7 paired stop fills. **More importantly it is moot:** with all
   costs removed NAS100 session_orb sits at 1.059 and 1.066 in the two halves, both intervals
   containing 1.0. There is no edge under the costs for a better model to reveal.
+- **The decision below now has four empty axes behind it (20 September 2026).** Cross-sectional
+  momentum on daily bars across 30 instruments returned Sharpe -0.125, and regime switching between
+  strategies found no cell beating a calibrated null on either instrument. The options are
+  unchanged; "change the space" now means different DATA TYPES (order flow, depth, positioning),
+  since different rules on the same OHLC bars have been exhausted across four structural axes.
+- **Daily-resolution instruments have no verified `DATA_START`.** Nineteen of the thirty synced for
+  the cross-sectional screen carried 2,000 to 2,500 bars of backfill. `xsec_screen.py` measures and
+  trims per instrument, but anything promoted to the funnel needs a proper `DATA_START` entry and
+  measured execution costs first.
 - **TOP ITEM IS A DECISION, NOT A TASK (19 September 2026, end of day).** The space is measurably
   empty: 1,081 hypotheses, 0 survivors, and adding `supply_demand` grew the space 30% while leaving
   the best profit factor identical (1.011, same config) and the median unchanged (0.576 to 0.577).

@@ -53,8 +53,22 @@ from .engine import SizingSpec, config_hash
 #                      deflated-Sharpe bar exists to catch. Four is negligible
 #                      against 950, which is the point: there is no cost to
 #                      counting them and a real cost to the habit of not.
+#   xsec           1   xsec_screen.py, 20 September 2026: cross-sectional
+#                      12-1 momentum, monthly rebalance, top/bottom 5, on 30
+#                      daily instruments. One config, run once.
+#   regime        50   regime_null.py, 20 September 2026: every (entry,
+#                      volatility x trend regime) cell evaluated on real
+#                      train+validation data, 26 on NAS100 M15 and 24 on
+#                      XAU M15. The one NAS cell reported "too few usable
+#                      surrogates" STILL COUNTS: its real profit factor was
+#                      computed and printed, which is a look at the data.
+#                      The high-vs-low contrasts are derived from these same
+#                      cells and are NOT counted again. regime_null.py ran on
+#                      real data three times (twice with a broken surrogate,
+#                      once fixed); the real-data side was identical every
+#                      time, so these are 50 looks, not 150.
 #   ------------------
-#   total        121
+#   total        172
 #
 # The counting rule: one trial is one (entry, filter, exit, family, gran,
 # params) evaluated against a given dataset, or in the notebook era one
@@ -65,7 +79,7 @@ from .engine import SizingSpec, config_hash
 #
 # EVERY FUTURE SCREEN GETS ADDED HERE BEFORE THE NEXT CAMPAIGN RUNS.
 # --------------------------------------------------------------------------
-PRIOR_TRIALS = 121
+PRIOR_TRIALS = 172
 PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 

@@ -40,8 +40,9 @@ which went uncounted until 13 September 2026) plus 730 in the first research-pac
 (batch 10). **Re-tested on the corrected engine: 13** (batch 9).
 **Survivors: 0**
 
-**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,081** (121 notebook-era, which is
-80 + 24 + 13 + 4 pre-screens, plus 960 distinct configs on record in `results.parquet`). Sensitivity
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,132** (172 counted outside the
+funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen and 50 regime
+cells, plus 960 distinct configs on record in `results.parquet`). Was 1,081 before 20 September. Sensitivity
 neighbours are deliberately excluded: they can only reject a config, never be selected as one, so
 they carry no selection risk. **Pre-screens ARE counted**: each evaluated a config against this data
 and each informed what got tested next, and a screen that changes what gets tested is a trial.
@@ -974,6 +975,127 @@ Cross-instrument lead-lag between NAS and SPX is the most competed-for signal th
 calendar filter conditions the same signals on different days. Richer context filters are more
 filtering of the same signals. None of them changes the instrument set, the resolution, or the
 holding period, which is where the evidence points.
+
+## Four axes, all empty (20 September 2026)
+
+After batch 11 the question was put directly: profitable traders exist, so what is stopping this
+system from finding what they have? The honest answer required testing the routes that are
+genuinely different from what had already failed, rather than more elaborate versions of it.
+
+### Axis 3: cross-sectional momentum, daily bars (`xsec_screen.py`)
+
+Everything before this was TIME-SERIES ("should I be long NAS100 now?") on INTRADAY bars. This
+changes all three at once: CROSS-SECTIONAL ranking ("which of 30 instruments are strongest relative
+to each other?"), DAILY bars with a MONTHLY rebalance, across FIVE asset classes. Cross-sectional
+momentum is one of about four anomalies that have survived decades of out-of-sample scrutiny, with a
+published Sharpe of roughly 0.3 to 0.6.
+
+Thirty instruments synced at daily resolution via the new `sync.py --instruments`. **Nineteen of the
+thirty carried backfilled synthetic history**, 2,000 to 2,500 daily bars each; the screen measured
+each instrument's real-quote start from its own zero-spread share and trimmed accordingly.
+
+| | Sharpe | 90% CI | ann. return | PF |
+|---|---|---|---|---|
+| zero cost | -0.125 | [-0.533, 0.288] | -2.5% | 0.906 |
+| net of cost | -0.189 | [-0.598, 0.218] | -3.8% | 0.861 |
+
+176 monthly rebalances, 2007-04 to 2021-11, median cross-section 28 instruments, median round-trip
+cost **10.4 bp**, so the daily axis does collapse the cost problem (from ~30% of risk to ~1.25% a
+year) but not to zero.
+
+**Two limits, both measured before the result was read:**
+
+- **Power.** A planted Sharpe of 0.30, the LOW end of the published range, returned an interval of
+  [-0.122, 0.760] on a fixture and was not detected. With 176 months the smallest Sharpe this screen
+  can separate from zero is about 0.43. **The lower half of the plausible range is below its
+  resolution**, so this rules out a large momentum effect, not the effect.
+- **The universe is lopsided in time.** Eighteen instruments begin in 2013 and only nine reach 2005,
+  almost all FX. The first third of the sample is therefore a currency-momentum test with a
+  cross-section of about nine, not a cross-asset one.
+
+### Axis 4: regime switching between strategies (`regime_null.py`)
+
+The question behind it: a discretionary trader switches strategies by market condition. Everything
+measured so far was UNCONDITIONAL, and a strategy with a real edge in one regime and an equal
+disadvantage in another averages to exactly the profit factor of 1.0 that was observed. So the
+unconditional result does not rule regime dependence out, and it is the most plausible untested
+idea, since volatility-regime dependence is a documented phenomenon.
+
+Each of seven entries, costs zero, split into four mutually exclusive cells (ATR above or below its
+rolling 500-bar median, close above or below EMA(200), matching `filt_high_vol`, `filt_low_vol` and
+`filt_trend`), then **scored against a surrogate null rather than against 1.0**.
+
+| | cells | largest absolute z | Bonferroni threshold | cells beating null |
+|---|---|---|---|---|
+| NAS100 M15 | 26 | 2.43 (rsi_fade lowvol/down) | 3.29 | **0** |
+| XAU M15 | 24 | 2.71 (ema_cross lowvol/down) | 3.25 | **0** |
+
+The spread of z-scores across all cells is centred near zero with a couple above 2, which is what
+chance produces in that many looks. **No regime-dependent edge.** Regime switching has nothing to
+switch between: allocating among strategies by condition can change variance and cost, but cannot
+create expectancy that is not present in any of them.
+
+One footnote, not acted on: on gold, 15 of 24 cells have positive z, mostly the mean-reversion
+entries. Not significant, and the cells are not independent. It is the third separate time gold has
+hinted at something pre-cost, so if another campaign is ever run, gold is where it goes.
+
+**Power, measured:** a planted mean reversion at phi -0.35 in high volatility only scored z 2.20 on
+120,000 bars and was MISSED. Scaled to these frames that effect would score about 3.0 on NAS
+(marginal) and 3.9 on gold (detectable). **This rules out a large regime effect, clearly on gold and
+marginally on NAS. A moderate one is not excluded.**
+
+### It took four fixes to get a null worth trusting
+
+This is recorded in full because every one of them produced a false finding before it was caught.
+
+1. **Comparing against 1.0 was structurally wrong.** On a PURE RANDOM WALK the first version reported
+   four cells surviving Bonferroni, reproducibly across seeds, all mean-reversion entries in high
+   volatility, at profit factors of about 1.2. Entries size stops from ATR and regimes are
+   classified from ATR; ATR mean-reverts, so a stop sized on elevated ATR is too wide for the calmer
+   period that follows, fewer stops are hit, and profit factor rises with no directional edge.
+   **Conditioning on volatility while sizing stops by volatility contaminates the measurement.** On
+   the final real-data runs, 6 of 25 NAS cells and 9 of 24 gold cells have a NULL profit factor above
+   1.05, peaking at 1.116. Every one of those would have "beaten 1.0" in the naive test.
+2. **The surrogate broke bar contiguity.** Real Oanda M15 bars satisfy `open[i] == close[i-1]` to the
+   tick (measured median gap 0.0000). The first surrogate rebuilt each open from the original bar's
+   offset, producing a median gap of 1.51 points with 32.6% of bars gapping more than a tenth of a
+   bar range. The engine fills at the next bar's open, so every surrogate trade paid a jump the real
+   series never pays, null profit factor collapsed to ~0.73, and **the real data "beat" it in eight
+   cells across two instruments.** Visible in the output before anyone interpreted it, and not
+   caught until the second run.
+3. **z-scores used a normal critical value on an estimated standard deviation.** With 6 surrogates a
+   true-null cell scored -3.84 because its sd came out at 0.018. Now Student-t with
+   `surrogates - 1` degrees of freedom, plus a warning below 20.
+4. **The fixed file was never delivered.** After fixes 2 and 3 it was copied to the outputs folder but
+   never presented for download, so the next two real-data runs used the broken version and produced
+   byte-identical void results. Caught because the threshold still read 2.89 and the null means still
+   read 0.73. **Now verified by checksum before every run.**
+
+A per-cell versus a high-minus-low contrast was also tested as the headline. The contrast was LESS
+sensitive (z 0.48 against the per-cell 2.20 on the planted fixture), because averaging two cells
+dilutes an effect concentrated in one. It is still reported as a secondary read rather than deleted,
+since hiding a test that disagreed would be selective.
+
+### What four empty axes add up to
+
+| axis | what changed | result |
+|---|---|---|
+| 1. technical signals | seven primitives, intraday, time-series | zero-cost PF 1.0 on both instruments |
+| 2. supply and demand | wider stops, to shrink cost as a share of risk | mid-pack; best in the space did not move |
+| 3. cross-sectional momentum | daily, cross-asset, relative strength | Sharpe -0.125, CI contains 0 |
+| 4. regime switching | conditional on volatility and trend | no cell beats a calibrated null |
+
+Each axis was chosen because it was genuinely different from the ones already tested, and each came
+back empty with a working control. **The routes left (lead-lag between NAS and SPX, news-calendar
+filters, richer context filters) are all lower prior probability than these, not higher.**
+
+That does not show profitable trading is impossible. It shows that mechanical rules on OHLC bars, on
+these instruments, at these resolutions, with a GBP 2,000 account, contain no exploitable structure at
+any size this data can detect. What profitable traders have that this system does not is most likely
+one of: information that never appears in a candle (order flow, depth, positioning), capital that
+opens different instruments and structures, an execution edge, or luck that is indistinguishable
+from skill over a few hundred trades. **Retail CFD providers are required to publish the share of
+accounts that lose money, and it is typically 70 to 80%.**
 
 ## Notes on specific results worth remembering
 

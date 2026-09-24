@@ -235,6 +235,11 @@ accounts used for the July forward test), `-005` (spare).
 - **A surrogate must preserve what the engine depends on.** Fills happen at the next bar's open, so
   bar contiguity matters. A surrogate that broke it charged every null trade a jump the real data
   never pays.
+- **Verify a fix by reading, not by pressing a live button.** Bug 18's natural test was pressing
+  Start, and Start on a retired strategy re-enables it on a live account. Pause looked safe and
+  would have tested nothing, since it writes a `PAUSE_<name>` file and never touches the fixed
+  route. The fix was verified by importing the module and resolving every live config read-only.
+  Know what a button actually does before using it as a test.
 - **Verify a file arrived before running it.** A fix was copied to the outputs folder and never
   presented, and two real-data runs used the broken version. `certutil -hashfile <path> MD5` against
   the expected checksum, every time.
@@ -524,13 +529,14 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   charges financing. Add the column before running one.
 - **Remove the `baseline_equity` default of 10000.0** from `dashboard.py`'s creation form and
   `runner.py`. It should be a required field. See Bug 17.
-- **`config_path()` assumes filename == strategy name, and it is not true on this deployment.**
-  Configs are `nas.json`, `spx.json`, `dow.json`, holding `"name": "nas-orb"` and so on. The config
-  SAVE route writes to `config_path(name)`, so using Edit on nas-orb would create a second file
-  `nas-orb.json` with the same `name`, `read_configs()` would load both, and the glob order would
-  decide which wins. The manager watches that directory. **Not triggered today, one click away.**
-  Reads should go through `read_configs()`, which keys on the name field; writes should resolve to
-  the file that config came from (`_file`).
+- **DONE 23 September 2026 (Bug 18): `config_path()` assumed filename == strategy name.** Configs
+  are `nas.json`, `spx.json`, `dow.json`, holding `"name": "nas-orb"` and so on. This entry originally
+  read "not triggered today, one click away" and described only the Save hazard. **That understated
+  it.** Enable, disable and delete also used `config_path()` behind an `os.path.exists` check, so the
+  dashboard's **Start, Stop and Delete buttons were returning 404 on every strategy**, and Save's
+  `editing` check was always False, so Edit would have written a duplicate `nas-orb.json` beside
+  `nas.json`. Fixed by `resolve_config_path()`, which resolves by the `name` field and falls back to
+  `<name>.json` only for a genuinely new strategy. Verified read-only against the live configs.
 - **CLOSED 19 September 2026: the era-aware cost model is NOT CORRECTABLE**, which its
   pre-registration (`docs/COST_MODEL_PREREG.md`) listed as a permitted outcome. The gap component is
   smaller than the 4.0 slippage constant in every year on both instruments, so the measurable half
@@ -587,8 +593,9 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   They are the independent test of the ORB idea, and `gate_costs_measured` correctly refuses them
   until this is done. Each would also be a family of one, which defeats the pooling the design
   exists for.
-- **`apexalgo_us_risk_sweep.ipynb` has `RUN_HOLDOUT=True` in cell 14.** Every Run All burns a
-  holdout look. Needs the guard the v3 notebook got.
+- **DONE 23 September 2026: `apexalgo_us_risk_sweep.ipynb` had `RUN_HOLDOUT=True` in cell 14.**
+  Every Run All burned a holdout look. Cell 14 now opens with the same `raise RuntimeError` guard as
+  v3 cell 25.
 - **`UNIT_CAP` in `data.py` is dead config.** `discover.py` hardcodes `unit_cap=100`. Inert at £15
   flat risk, but it reads as live.
 - **The research engine has no margin model.** Phase 13 showed adding one to the notebook engine cut

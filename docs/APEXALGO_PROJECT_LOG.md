@@ -2145,6 +2145,62 @@ money.**
 
 ---
 
+## PHASE 23 - Bug 18, and a button that would have been the wrong test
+*(23 September 2026)*
+
+Clearing the two live hazards left outstanding at the end of Phase 22.
+
+### Bug 18 - Start, Stop and Delete returned 404 on every strategy
+
+Phase 19 recorded that `config_path(name)` assumes the config filename equals the strategy name,
+which is false here (`nas.json` holds `"name": "nas-orb"`), and that the Save route would therefore
+create a duplicate. It was logged as **"not triggered today, one click away."**
+
+**That understated it.** Every route used the same function behind an existence check:
+
+```python
+def _set_enabled(name, val):
+    p = config_path(name)          # -> configs/nas-orb.json, which does not exist
+    if not os.path.exists(p):
+        abort(404)
+```
+
+So `/api/enable`, `/api/disable` and `/api/delete` had been returning 404 on every strategy, and
+`/api/save` computed `editing = os.path.exists(config_path(name))` as always False, so editing an
+existing strategy would have written `nas-orb.json` beside `nas.json` with the same `name`. The
+manager watches that directory, and `read_configs()` keys by name, so glob order would have silently
+decided which config ran.
+
+Fixed by `resolve_config_path()`, which resolves by the `name` field inside each file (the mapping
+`read_configs()` already used) and falls back to `<name>.json` only for a genuinely new strategy.
+Tested on a fixture matching the live layout: a save wrote into `nas.json` and created no duplicate.
+Verified read-only on the VPS against the real configs.
+
+### The test that should not have been run
+
+The first suggested verification was to press Pause then Resume on `dow-orb`, reasoning that it was
+already stopped. **Checked before it was run, and it was wrong twice.** Pause writes a
+`PAUSE_<name>` file in the data directory and never touches the fixed route, so it would have
+tested nothing. The route it would actually exercise is Start, and Start on `dow-orb` sets
+`enabled: true` on a strategy retired on 12 September, which the manager would then launch on a
+live account.
+
+Verified instead by importing the module and resolving every live config without writing anything.
+**Know what a button actually does before using it as a test.**
+
+### Also
+
+`apexalgo_us_risk_sweep.ipynb` cell 14 had `RUN_HOLDOUT=True`, burning a holdout look on every Run
+All. It now opens with the same `raise RuntimeError` guard as v3 cell 25. **The commit shows ~480
+changed lines for a six-line change**, because the notebook was re-serialised with different JSON
+indentation. Harmless to the code, but it makes that diff and `git blame` on the notebook
+uninformative.
+
+nas-orb reached 22 trades on 23 September. **Deliberately not recorded here**: interim readings
+invite exactly the reading-into-noise the stopping rule exists to prevent. It gets written up at 30.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -2219,7 +2275,12 @@ money.**
     change something structural: horizon, cross-section, conditioning, stop geometry. Adding
     conditions to the same signal on the same bars would have raised the trial count and lowered
     the evidence per hypothesis.
-30. **State a test's power before reading its output.** The edge test cannot detect a change in
+30. **Know what a button does before using it as a test.** Verifying Bug 18 by pressing Start on a
+    retired strategy would have re-enabled it on a live account; Pause looked safe and tested
+    nothing. Read-only verification first, live actions never as a test.
+31. **Do not record interim readings of a pre-registered test.** They invite reading into noise,
+    which is what the stopping rule exists to prevent. Record at the decision point.
+32. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
 
@@ -2280,8 +2341,8 @@ Also outstanding from Phase 17:
   `FIN_PER_UNIT_NIGHT`, then run the probe on their history and set their `DATA_START`. They are the
   independent test of the ORB idea and `gate_costs_measured` correctly refuses them until this is
   done. Note each would also be a family of one, which defeats the pooling the design exists for.
-- **`apexalgo_us_risk_sweep.ipynb` has `RUN_HOLDOUT=True` in cell 14.** Every Run All burns a
-  holdout look. It needs the same guard the v3 notebook got.
+- **DONE 23 September 2026: `apexalgo_us_risk_sweep.ipynb` had `RUN_HOLDOUT=True` in cell 14.**
+  Every Run All burned a holdout look. Cell 14 now opens with the same guard as v3 cell 25.
 - **`UNIT_CAP` in `data.py` is dead config.** `discover.py` hardcodes `unit_cap=100` for every
   instrument. At £15 flat risk the cap never binds, so it is inert, but it reads as live.
 - **The research engine has no margin model.** The notebook engine had none until Phase 13, where

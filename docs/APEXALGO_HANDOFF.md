@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 20 September 2026.
+Current as of 23 September 2026.
 
 ---
 
@@ -255,6 +255,11 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
+
+**Bug 18 (23 Sep): the dashboard's Start, Stop and Delete returned 404 on every strategy**, because
+`config_path(name)` builds `<name>.json` and the files are `nas.json` etc. Fixed with
+`resolve_config_path()`. **Never verify a dashboard fix by pressing Start on a stopped strategy**: it
+re-enables it on a live account. Verify read-only by importing the module on the VPS.
 
 **FOUR AXES TESTED, ALL EMPTY (20 Sep).** Added: cross-sectional momentum on daily bars across 30
 instruments (Sharpe -0.125, CI contains 0), and regime switching between strategies (no cell beats a

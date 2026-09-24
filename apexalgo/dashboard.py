@@ -339,6 +339,32 @@ def compute_stats(name):
     }
 
 
+def resolve_config_path(name):
+    """The file a strategy's config ACTUALLY lives in, or where a new one goes.
+
+    config_path() assumes the filename equals the strategy name. That is NOT
+    true on this deployment: `nas.json` holds `"name": "nas-orb"`. So
+    `config_path("nas-orb")` points at a file that does not exist, and every
+    route that checked `os.path.exists(config_path(name))` was broken:
+
+      /api/enable, /api/disable, /api/delete   -> abort(404) on every strategy
+      /api/save                                -> `editing` was always False,
+          so editing an existing strategy wrote a SECOND file (nas-orb.json
+          beside nas.json) with the same "name". read_configs() would load
+          both and glob order would silently decide which one won, while the
+          manager watches that directory.
+
+    Resolution is by the `name` FIELD INSIDE each config, which is the same
+    mapping read_configs() and the rest of the dashboard already use. Falls
+    back to config_path() only when no existing config claims that name, which
+    is the genuinely-new case. Fixed 23 September 2026.
+    """
+    cfg = read_configs().get(name)
+    if cfg and cfg.get("_file"):
+        return os.path.join(CONFIGS_DIR, cfg["_file"])
+    return config_path(name)
+
+
 def config_path(name):
     return os.path.join(CONFIGS_DIR, f"{name}.json")
 
@@ -483,7 +509,7 @@ def api_disable(name):
 
 
 def _set_enabled(name, val):
-    p = config_path(name)
+    p = resolve_config_path(name)
     if not os.path.exists(p):
         abort(404)
     if val is False and has_open_trade(name):
@@ -497,7 +523,7 @@ def _set_enabled(name, val):
 @app.route("/api/delete/<name>", methods=["POST"])
 @login_required
 def api_delete(name):
-    p = config_path(name)
+    p = resolve_config_path(name)
     if not os.path.exists(p):
         abort(404)
     if has_open_trade(name):
@@ -515,7 +541,7 @@ def api_save():
     if not NAME_RE.match(name):
         return jsonify({"ok": False, "error": "Name: lowercase letters, numbers, hyphens only."}), 400
 
-    editing = os.path.exists(config_path(name))
+    editing = os.path.exists(resolve_config_path(name))
     if editing and has_open_trade(name):
         return jsonify({"ok": False, "error": "Trade open, cannot edit now."}), 409
 
@@ -558,7 +584,9 @@ def api_save():
             return jsonify({"ok": False, "error": f"Param {k} must be {t}."}), 400
     cfg["params"] = clean
 
-    json.dump(cfg, open(config_path(name), "w"), indent=2)
+    # Write back to the file this config CAME FROM, not to <name>.json.
+    # Writing to config_path() here is what would have created a duplicate.
+    json.dump(cfg, open(resolve_config_path(name), "w"), indent=2)
     return jsonify({"ok": True})
 
 

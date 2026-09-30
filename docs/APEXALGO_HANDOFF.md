@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 23 September 2026.
+Current as of 24 September 2026.
 
 ---
 
@@ -55,8 +55,8 @@ via systemd on a Hetzner VPS. UK-based, GBP. I'm 15. Started manual trading Sept
 Feb 2026, current multi-account system July 2026.
 
 The one structure that ever looked like an edge is the **New York cash-open Opening Range Breakout
-(ORB)**. 834 strategies tested (80 notebook + 24 uncounted batch-8 grid + 730 in the first
-research campaign), 3 ever selected, **0 surviving once the backtest engine was
+(ORB)**. **1,132 hypotheses tested** (breakdown under "Before any campaign" in section 5), 3 ever
+selected, **0 surviving once the backtest engine was
 corrected on 12 September 2026** (section 3). It doubles as a CV/portfolio piece, so the GitHub repo must be
 honest and unfakeable: dated logs that cross-reference git history and the broker's own records.
 
@@ -89,7 +89,7 @@ misses PF by 0.048 and clears the other two, but its 19.6% drawdown is partly se
 bootstrap 95th percentile of 41.0%. `dow_orb` has never been run on this engine and its old figures
 are void.
 
-**Survivors: 0 from 834 tested. The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
+**Survivors: 0 from 1,132 hypotheses tested. The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
 **"80 tested, 3 survived" is also wrong wherever you see it: 3 were SELECTED, 0 survived.**
 
 ### The win-size question is CLOSED, and the answer was not a bias
@@ -275,7 +275,7 @@ because the fix was never presented for download.
 
 **THE SEARCH SPACE IS EMPTY, MEASURED (19 Sep evening).** Batch 11 added `supply_demand` and grew
 the space 30% (730 -> 950 configs). **The best PF did not move: 1.011, same config. Median 0.576 ->
-0.577. Sharpe positive on 1 of 938.** 1,081 hypotheses tested, 0 survivors. **Costs are NOT the
+0.577. Sharpe positive on 1 of 938.** 1,081 hypotheses tested at that date (1,132 from 20 Sep), 0 survivors. **Costs are NOT the
 constraint**: XAU H1 pays 7.4% of risk and still produces nothing. The top item is now a DECISION
 (change the space / finish the live test / stop), not a task. **"Search harder" is not an option.**
 
@@ -301,8 +301,10 @@ from measured per-era spread and slippage instead.
 
 **Before any campaign:** set `SPLIT_DATE` deliberately and write down why (moving it later is
 retrospective data selection; currently 2022-01-01 and the reasoning is in `BACKTEST_LOG.md`);
-check `PRIOR_TRIALS` in `discover.py`, which is **117** (80 batches 1-7 + 24 batch 8 + 13 batch 9)
-and feeds the deflated-Sharpe bar; sync with `python -m apexresearch.sync` (`--start auto` is the
+check `PRIOR_TRIALS` in `discover.py`, which is **172** (80 batches 1-7, 24 batch 8, 13 batch 9,
+4 pre-screens, 1 cross-sectional screen, 50 regime cells; asserted in
+`tests/test_wf_and_clustering_fixes.py`) and feeds the deflated-Sharpe bar. **The code is the source
+of truth for this number, not this file**: this line read 117 until 24 Sep, 55 trials short; sync with `python -m apexresearch.sync` (`--start auto` is the
 default, and `start=None` had NO code path until 13 Sep); run `zero_spread_probe.py` after the sync
 and confirm 0.00% in-session zero-spread; run all eight test suites first (standalone scripts, not
 pytest: `python tests\<name>.py`, one at a time); read `campaign_report.py` afterwards, because
@@ -326,9 +328,12 @@ and VPS match. **Never edit via the GitHub web interface** (has caused merge con
 
 ## 6. BUG HISTORY — read this before diagnosing anything
 
-Ten bugs found. **Five were live-vs-backtest divergences**: the live system doing something the
-backtest never did. Every single one was found the same way: **comparing what the broker actually
-says against what the bot believes.** Not by reading code, not by watching the dashboard.
+Eighteen bugs found. **Five were live-vs-backtest divergences** (6 to 10): the live system doing
+something the backtest never did. Every one of those five was found the same way: **comparing what
+the broker actually says against what the bot believes.** Not by reading code, not by watching the
+dashboard. Bugs 11 to 16 were in the backtest engine and research package and were found by reading
+code and testing against fixtures. Bugs 17 and 18 were in the dashboard. *(This line read "Ten bugs
+found" until 24 September, eight behind.)*
 
 | # | what |
 |---|---|
@@ -340,6 +345,12 @@ says against what the bot believes.** Not by reading code, not by watching the d
 | 10 | **Close reported success but didn't close.** 7 Sep (US Labor Day) the closeout was accepted then cancelled `MARKET_HALTED`, no exception raised. Position rode overnight. Now verifies the response for rejects AND re-queries the broker. |
 | 11 | **Three defects in the BACKTEST engine, all predating survivor selection.** (a) the entry bar was never checked against the stop (93 nas / 120 spx trades); (b) fills on the wrong side of their own stop were traded and were the most profitable cohort in the dataset, +£7,001 and +£6,242 against total nets of £14,766 and £11,161, despite `orb.py` refusing those days and Oanda rejecting the order; (c) `result` came from which branch fired, not the P&L. nas PF 1.534 -> 1.096, spx 1.344 -> 0.812. |
 | 12 | **Take-profit anchored to the wrong price.** `strat_ny_orb` built `tp` from the 09:45 bar's open while the engine filled at the next bar's open and measured `rpu` from the fill. A 10R target hit anywhere from 0.072R to 63.2R. `orb.py` measures both from the execution price. **This one SUPPRESSED results**: fixing it moved nas 1.096 -> 1.202. Every TARGET exit now prints exactly 10.000R. |
+| 13 | **Walk-forward gate still split by row count.** The 12 Sep split fix reached `load()` and `unlock_holdout()` but not `gate_walk_forward`, which pooled window `w` across instruments whose window `w` covered different years. |
+| 14 | **Day-clustering reached one of three places.** `pval_from_trades` was clustered; `bootstrap_pf` and `deflated_sharpe` were not, and both erred PERMISSIVE. Same Sharpe: DSR 1.0000 pass unclustered, 0.8296 fail clustered. |
+| 15 | **`DATA_START` wrong by eight weeks, and `sync` could never repair it.** Real US-index quotes begin 2012-02-29, not 2012-01-03; per-era sampling could not see the block. `sync` only refetched files starting too LATE, so a start date moved forward left the synthetic prefix in place forever. |
+| 16 | **`data_tag` was the constant string `data@H1`.** `config_hash` could not see `SPLIT_DATE` or the data range, so a resync overwrote old rows and the cumulative trial counter froze. |
+| 17 | **Every dashboard percentage understated fivefold.** `compute_stats()` hardcoded a 10,000 baseline against a real 1,947. Max DD read 0.8%, actually 4.30%. **The kill switch was NOT affected.** The first fix shipped broken and silently reproduced the bug. |
+| 18 | **Dashboard Start, Stop and Delete returned 404 on every strategy.** `config_path(name)` builds `<name>.json` but the files are `nas.json` etc. Save's `editing` check was always False, so Edit would have written a duplicate config the manager watches. Logged a week earlier as a latent hazard when it was already live. |
 
 **Standing rules:**
 - When live diverges from backtest in *shape* rather than magnitude, look for a rule that exists on
@@ -372,18 +383,30 @@ and unmeasured.
 
 ## 7. WHAT'S OUTSTANDING
 
-1. **Decide what to do with no clean data left** (section 3). This is the top item and it is a
-   judgement call, not a task.
-2. **Re-validate or retire dow.** It has never been run on engine v3. It also under-risks at £2,000
-   (the 0.01-unit floor means it can stake ~53% of intended risk).
-3. 6 apt updates pending on the VPS, non-urgent.
-4. A "how this is built" page drafted for the website (`website_how_this_is_built.md`) — not
+1. **nas-orb reaches 30 clean trades**, then apply the rule written on 18 Sep exactly as written:
+   below PF 1.00 stop and archive; 1.00 to 1.25 one extension to 60; 1.25 or above continue as a
+   re-validation candidate. Bring the dashboard screenshot and a fresh `tradelog_nas-orb.csv`.
+   **Do not read interim numbers** (principle 31).
+2. **Then the decision the research has earned** (section 3): four structurally different approaches
+   tested and all empty. The options are change the KIND of data (order flow, depth, positioning,
+   not new rules on the same OHLC bars), finish the live test and decide, or stop. Searching harder
+   is not among them.
+3. **dow and spx are stopped (12 Sep, `enabled: false`)** and are not to be restarted without
+   re-validation on the corrected engine. dow also under-risks at £2,000 (the 0.01-unit floor means
+   it can stake ~53% of intended risk). *(This item read "re-validate or retire dow" until 24 Sep.)*
+4. 6 apt updates pending on the VPS, non-urgent.
+5. A "how this is built" page drafted for the website (`website_how_this_is_built.md`) — not
    published. It sells nothing, and must not start to: selling at 15 raises real issues (contracts
    with minors are voidable; FCA financial promotion rules). Get legal advice before any money
    changes hands.
 
-**The goal, unchanged:** find out honestly whether this makes money. That question has now been
-answered on the backtest side and the answer is no, not at the level previously published. What is
-left is whether `nas_orb` at PF 1.202 is worth forward-testing for months on the only evidence
-source that isn't contaminated. The polished dashboard was never evidence the edge is real, and
-neither, it turns out, was the backtest.
+**The goal, unchanged:** find out honestly whether this makes money. On the backtest side the answer
+is no, across four structurally different approaches and 1,132 counted hypotheses. `nas_orb`'s PF
+1.202 was measured on 19 Sep to be a coin flip surfacing as costs fell relative to a rising index
+(zero-cost PF 1.059 and 1.066 in the two halves of a decade), not an edge, so the live test is
+checking for surprises rather than validating anything. The polished dashboard was never evidence
+the edge is real, and neither, it turns out, was the backtest.
+
+*(Superseded 24 Sep: this paragraph previously framed nas_orb at 1.202 as "worth forward-testing for
+months on the only evidence source that isn't contaminated", which predated the zero-cost
+measurement.)*

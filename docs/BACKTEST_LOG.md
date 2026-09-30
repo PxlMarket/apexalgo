@@ -35,10 +35,12 @@ Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipy
 
 ## Running total
 
-**Strategies tested: 834.** 104 in the notebooks (batches 1-8, including batch 8's 24-cell grid
-which went uncounted until 13 September 2026) plus 730 in the first research-package campaign
-(batch 10). **Re-tested on the corrected engine: 13** (batch 9).
-**Survivors: 0**
+**Hypotheses tested: 1,132. Survivors: 0.** One authoritative figure, the one that feeds the
+deflated-Sharpe bar; its derivation is directly below and in `PRIOR_TRIALS` in `discover.py`.
+
+*(Until 24 September this line read "Strategies tested: 834", a count of configurations that
+predated batch 11 and both of the 20 September axes, and sat directly above a figure of 1,132 that
+contradicted it. Two numbers labelled as the total is how a record drifts, so there is now one.)*
 
 **Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,132** (172 counted outside the
 funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen and 50 regime

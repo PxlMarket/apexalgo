@@ -418,11 +418,18 @@ checked**. Full detail in `BACKTEST_LOG.md` and Phase 17 of `APEXALGO_PROJECT_LO
    retrospective data selection. Currently 2022-01-01, and the reasoning for keeping it is recorded
    in `BACKTEST_LOG.md` under 13 September 2026.
 2. **Check `PRIOR_TRIALS` in `discover.py`.** It feeds the deflated-Sharpe bar directly and counts
-   every hypothesis ever tested against this data from before the package existed. It is **117**
-   (80 from batches 1-7, 24 from batch 8's grid, 13 from batch 9), with the derivation in a comment
-   block. The in-run count is hash-set based and handles itself. Undercounting is the same class of
-   error as correcting BH against survivors instead of trials, and batch 8's 24 went uncounted for
-   three months.
+   every hypothesis evaluated outside the funnel: the notebook era, and every pre-screen, since a
+   screen that changes what gets tested is a trial. **Read the number from the code, not from this
+   file.** The comment block above it carries the derivation, and
+   `tests/test_wf_and_clustering_fixes.py` asserts it. **As of 24 September it is 172** (80 batches
+   1-7, 24 batch 8, 13 batch 9, 4 pre-screens, 1 cross-sectional screen, 50 regime cells).
+   **Every new screen must be added to it before the next campaign runs.** The in-run count is
+   hash-set based and handles itself. Undercounting is the same class of error as correcting BH
+   against survivors instead of trials.
+
+   *(This step read "It is 117" until 24 September, 55 trials short, while the code said 172. The
+   same stale figure was in the handoff. A doc that restates a number the code owns will drift, so
+   this now points at the code.)*
 3. **Sync with `python -m apexresearch.sync`.** `--start auto` is the default and gives each
    instrument its own verified real-quote start date. A single global start pulls synthetic backfill
    for whichever instrument has the shortest real history.
@@ -586,8 +593,9 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   minutes, `data_tag data@split=2022-01-01@d850cab9`). 697 died at `profit_factor`, so gates 5-11
   got no exercise. Median PF 0.576, best 1.011, negative per-trade Sharpe on 717 of 718. A cost
   decomposition rules out an engine artefact **and** rules out an edge hiding under the costs: with
-  spread, slippage and financing zeroed, profit factors sit at 1.004-1.070. Project total 834
-  strategies tested, 857 hypotheses, 0 validated edges.
+  spread, slippage and financing zeroed, profit factors sit at 1.004-1.070. Project total at that
+  date 834 strategies tested, 857 hypotheses; **1,132 hypotheses as of 20 September**, 0 validated
+  edges.
 - **Measure DE30 and JP225 execution costs off real candles**, add them to `STOP_SLIPPAGE` and
   `FIN_PER_UNIT_NIGHT`, run `zero_spread_probe.py` on their history and set their `DATA_START`.
   They are the independent test of the ORB idea, and `gate_costs_measured` correctly refuses them

@@ -2206,9 +2206,10 @@ invite exactly the reading-into-noise the stopping rule exists to prevent. It ge
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 0 survivors from 834 tested, once the engine was correct,
-   is the system working rather than a failure of it. (Was "0 from 80" before the Phase 17 campaign
-   added 730 and batch 8's uncounted 24 came to light.)
+4. Most strategies fail honest testing. 0 survivors from 1,132 hypotheses tested, once the engine
+   was correct, is the system working rather than a failure of it. (Was "0 from 80" before Phase 17,
+   then "0 from 834" until 24 September, when a review found it had not been updated after Phases
+   21 and 22.)
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.

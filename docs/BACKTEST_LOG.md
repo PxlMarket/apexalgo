@@ -35,16 +35,17 @@ Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipy
 
 ## Running total
 
-**Hypotheses tested: 1,132. Survivors: 0.** One authoritative figure, the one that feeds the
+**Hypotheses tested: 1,138. Survivors: 0.** One authoritative figure, the one that feeds the
 deflated-Sharpe bar; its derivation is directly below and in `PRIOR_TRIALS` in `discover.py`.
 
 *(Until 24 September this line read "Strategies tested: 834", a count of configurations that
 predated batch 11 and both of the 20 September axes, and sat directly above a figure of 1,132 that
 contradicted it. Two numbers labelled as the total is how a record drifts, so there is now one.)*
 
-**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,132** (172 counted outside the
-funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen and 50 regime
-cells, plus 960 distinct configs on record in `results.parquet`). Was 1,081 before 20 September. Sensitivity
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,138** (178 counted outside the
+funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen, 50 regime
+cells and 6 COT evaluations, plus 960 distinct configs on record in `results.parquet`). Was 1,081
+before 20 September and 1,132 before 3 October. Sensitivity
 neighbours are deliberately excluded: they can only reject a config, never be selected as one, so
 they carry no selection risk. **Pre-screens ARE counted**: each evaluated a config against this data
 and each informed what got tested next, and a screen that changes what gets tested is a trial.
@@ -1098,6 +1099,102 @@ one of: information that never appears in a candle (order flow, depth, positioni
 opens different instruments and structures, an execution edge, or luck that is indistinguishable
 from skill over a few hundred trades. **Retail CFD providers are required to publish the share of
 accounts that lose money, and it is typically 70 to 80%.**
+
+## Phase 2: speculator positioning (COT) closes, with one near-miss (3 October 2026)
+
+The first test of information outside the candle. Pre-registered in `docs/COT_PREREG.md` and
+committed before any COT data met any price data; the pre-registration was amended twice, both
+times before any result existed, and each amendment is dated in that file.
+
+**Hypothesis:** large-speculator net positioning, as a share of open interest and z-scored against
+its own trailing three years, predicts the following week's return. Two-sided, one test per
+instrument, Bonferroni over three at a family-wise 10%: |z| > 2.13. It must also clear with
+availability delayed three days, and `leak_check()` must not flag it.
+
+| instrument | n | IC | z | +3 days IC | +3 days z | leak? | gate |
+|---|---|---|---|---|---|---|---|
+| NAS100 | 514 | -0.0908 | -2.06 | -0.1011 | -2.29 | no | **closes** (primary fails) |
+| SPX500 | 514 | -0.0398 | -0.90 | -0.0447 | -1.01 | no | closes |
+| XAU | 823 | -0.0308 | -0.88 | -0.0315 | -0.90 | no | closes |
+
+Smallest detectable |IC| was stated before the result: 0.094 for the indices, 0.074 for gold.
+**No large positioning effect is detectable on any instrument.** That rules out a large effect at
+this power, not the hypothesis.
+
+### The NAS100 near-miss, recorded because it is the case pre-registration exists for
+
+Primary z was -2.06 against 2.13, and the three-day version cleared at -2.29. Without a committed
+gate the natural reading is "it is basically there and the robust version passes". It closes, for
+three reasons that are about the evidence rather than the rule:
+
+- the two NAS numbers are 513 near-identical observations measured twice with a three-day shift,
+  so they are one result, not a result and its confirmation;
+- with three instruments, the chance at least one lands at |z| of 2.06 or more under pure noise is
+  about 11%;
+- an IC of -0.091 against a smallest detectable effect of 0.094 is what a borderline noise draw at
+  the edge of a test's resolution looks like.
+
+**Noted, not acted on:** all three ICs are negative, which would be contrarian (heavily long
+speculators, weaker following week). NAS100 and SPX500 move together and so do their positioning
+series, so that is nearer two independent signs than three, and two agreeing signs is a coin flip.
+
+**Not taken: a confirmatory look at the 2022-2026 holdout.** The roadmap reserves the holdout for
+results that PASS a screen; spending the only clean data on a near-miss is how a project loses it.
+And at roughly 245 weekly reports it could not resolve an effect this size either way.
+
+### Three defects found on the way, all before any result
+
+1. **`leak_check()` missed a planted leak at a weekly horizon.** Built in Phase 1 on next-hour
+   returns, it compared IC at one point. At a weekly horizon the IC carries a noise floor of about
+   +/-0.04, and a leak that collapsed from 0.146 to 0.049 within 1.75 days scored a ratio of 0.36
+   against a 0.25 threshold. It now averages the later delays and requires three standard errors of
+   the effective sample. Threshold unchanged; Phase 1 verdicts identical.
+2. **`df.asof` is a pandas method.** The fetch script's as-of column shadowed it. Renamed `as_of`.
+3. **Two reports could share one release instant.** The conservative availability rule maps a
+   Wednesday as-of date to the FOLLOWING Friday, the same instant as the next Tuesday report: two
+   such instants per index (Jul 2000, Jan 2007), three for gold. The first real run crashed on its
+   first instrument after printing only its header, before any result. The newer report now wins a
+   shared instant. **The fixture missed it because it used a perfectly regular Tuesday schedule.**
+
+### Data facts established, worth keeping
+
+The CFTC renamed contract `209742` five times over its life and renamed both index contracts on
+8 February 2022, so **COT data must be selected by code, never by name**. The CFTC's own API schema
+contains misspelled column names (`noncomm_postions_spread_all`), so names must be read from the
+API, not typed. About 1.5% of as-of dates are not Tuesdays.
+
+## nas-orb at 30 clean trades: one extension to 60 (5 October 2026)
+
+| | value |
+|---|---|
+| trades | 30 (11 wins, 19 losses) |
+| net P&L | **+GBP 0.78** |
+| profit factor | **1.0035** |
+| exit mix, live | stop 50%, session close 50%, target 0% |
+| exit mix, backtest | stop ~55%, session close ~45%, target 0% |
+
+**Under the rule written on 18 September, before the data: PF in 1.00-1.25 means one extension to
+60, and no more.** The dashboard rounds to 1.00; PF exceeds 1.00 exactly when net P&L is positive,
+and +GBP 0.78 is positive. **Decided by trade 30, by about 80p:** it needed a win of about GBP 24.50
+and got GBP 25.31.
+
+**Circuit breaker: does not fire.** The rule named no numeric threshold, so one was fixed before the
+exit mix was computed: a true 55% stop rate lands between 37% and 73% in 95% of 30-trade samples.
+Observed 50%.
+
+**PF 1.0035 over 30 trades is indistinguishable from zero edge**, which is what the 19 September
+zero-cost measurement found for this strategy. It is not a pass. Nor is stopping now because it is
+"basically 1.00": that is renegotiating in the direction that feels prudent.
+
+**From the trade log:** all 15 stops filled between -1.00R and -1.07R, median slippage 0.007R; every
+take-profit sits at exactly 10.00R from entry, so Bug 12's fix holds live; the cumulative column is an
+exact running sum. **The 10R target has never been reached**, live or in backtest; the best trade
+reached 3.96R and all 11 wins exited at the session close at about 1.7R on average. In practice the
+strategy is "stop at -1R or exit at the close". Noted, not acted on: changing a parameter mid-test
+because of what the test showed is exactly what the rules forbid.
+
+**At 60 trades: PF below 1.25 means stop and archive, no further extension.** The circuit breaker
+stays active, and its 95% band narrows to roughly 42% to 68% by then.
 
 ## Notes on specific results worth remembering
 

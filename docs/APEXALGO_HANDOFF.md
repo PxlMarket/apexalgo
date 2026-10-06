@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 24 September 2026.
+Current as of 5 October 2026.
 
 ---
 
@@ -55,7 +55,7 @@ via systemd on a Hetzner VPS. UK-based, GBP. I'm 15. Started manual trading Sept
 Feb 2026, current multi-account system July 2026.
 
 The one structure that ever looked like an edge is the **New York cash-open Opening Range Breakout
-(ORB)**. **1,132 hypotheses tested** (breakdown under "Before any campaign" in section 5), 3 ever
+(ORB)**. **1,138 hypotheses tested** (breakdown under "Before any campaign" in section 5), 3 ever
 selected, **0 surviving once the backtest engine was
 corrected on 12 September 2026** (section 3). It doubles as a CV/portfolio piece, so the GitHub repo must be
 honest and unfakeable: dated logs that cross-reference git history and the broker's own records.
@@ -89,7 +89,7 @@ misses PF by 0.048 and clears the other two, but its 19.6% drawdown is partly se
 bootstrap 95th percentile of 41.0%. `dow_orb` has never been run on this engine and its old figures
 are void.
 
-**Survivors: 0 from 1,132 hypotheses tested. The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
+**Survivors: 0 from 1,138 hypotheses tested. The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
 **"80 tested, 3 survived" is also wrong wherever you see it: 3 were SELECTED, 0 survived.**
 
 ### The win-size question is CLOSED, and the answer was not a bias
@@ -236,12 +236,12 @@ first and refuses any pool containing an instrument with estimated rather than m
 zero financing) returns PF 1.004-1.070, which means the engine is clean AND there is no edge under
 the costs.
 
-**nas-orb: 19 clean trades, PF 0.62, STOPPING RULE IS WRITTEN AND FIXED.** At exactly 30 clean
+**nas-orb (18 Sep): 19 clean trades, PF 0.62, STOPPING RULE IS WRITTEN AND FIXED.** At exactly 30 clean
 trades: below PF 1.00 stop and archive; 1.00 to 1.25 gets ONE extension to 60 and no more; 1.25+
 continues as a re-validation candidate. Circuit breaker at any count if live behaviour diverges from
 the backtest. **These thresholds do not move even if the era-aware cost model raises the backtested
 benchmark.** 19 trades decides nothing: breakeven win rate is 29.9% and P(4 or fewer wins in 19) is
-28.5%.
+28.5%. *(Superseded 5 Oct: at 30 trades PF was 1.0035 and it extended to 60. See section 7.)*
 
 **Bug 17 (18 Sep): the dashboard understated every percentage fivefold.** `compute_stats()`
 hardcoded a 10,000 baseline against a real `baseline_equity` of 1947.06. Max DD read 0.8%, actually
@@ -256,6 +256,15 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
 
+**EXTERNAL DATA, PHASES 1 AND 2 OF THE ROADMAP (3-5 Oct).** `features.attach()` joins a non-price
+series by PUBLICATION time and refuses one that does not state it; `leak_check()` catches timestamps
+earlier than reality. **A planted leak scored PF 2.231 against 2.233 for a real edge: profit factor
+cannot tell them apart.** COT speculator positioning then closed on all three instruments (NAS100
+nearest at z -2.06 against 2.13, closed as pre-registered; see `docs/COT_PREREG.md`). **Any COT work
+must select by contract code, never name** (the CFTC renamed `209742` five times).
+
+**nas-orb extended to 60 trades (5 Oct)**: PF 1.0035 at 30. Not a pass. See section 7.
+
 **Bug 18 (23 Sep): the dashboard's Start, Stop and Delete returned 404 on every strategy**, because
 `config_path(name)` builds `<name>.json` and the files are `nas.json` etc. Fixed with
 `resolve_config_path()`. **Never verify a dashboard fix by pressing Start on a stopped strategy**: it
@@ -263,7 +272,7 @@ re-enables it on a live account. Verify read-only by importing the module on the
 
 **FOUR AXES TESTED, ALL EMPTY (20 Sep).** Added: cross-sectional momentum on daily bars across 30
 instruments (Sharpe -0.125, CI contains 0), and regime switching between strategies (no cell beats a
-calibrated surrogate null on NAS100 or XAU). Cumulative trial count **1,132**, `PRIOR_TRIALS` = 172.
+calibrated surrogate null on NAS100 or XAU). Cumulative trial count at that date **1,132** (`PRIOR_TRIALS` 172); read the current value from the code.
 
 **If you touch `regime_null.py`: NEVER compare its cells against 1.0.** Stops sized from ATR plus
 regimes classified from ATR inflate null PF to 1.1+ with no edge. The surrogate MUST keep
@@ -301,12 +310,13 @@ from measured per-era spread and slippage instead.
 
 **Before any campaign:** set `SPLIT_DATE` deliberately and write down why (moving it later is
 retrospective data selection; currently 2022-01-01 and the reasoning is in `BACKTEST_LOG.md`);
-check `PRIOR_TRIALS` in `discover.py`, which is **172** (80 batches 1-7, 24 batch 8, 13 batch 9,
-4 pre-screens, 1 cross-sectional screen, 50 regime cells; asserted in
-`tests/test_wf_and_clustering_fixes.py`) and feeds the deflated-Sharpe bar. **The code is the source
-of truth for this number, not this file**: this line read 117 until 24 Sep, 55 trials short; sync with `python -m apexresearch.sync` (`--start auto` is the
+check `PRIOR_TRIALS` in `discover.py` (derivation in the comment above it, value asserted in
+`tests/test_wf_and_clustering_fixes.py`); it feeds the deflated-Sharpe bar. **Read the number from
+the code. This file deliberately does not state it**: copies of it here went stale twice, reading 117
+until 24 Sep and then 172 until 5 Oct, the second time in a sentence that said the code was the
+source of truth; sync with `python -m apexresearch.sync` (`--start auto` is the
 default, and `start=None` had NO code path until 13 Sep); run `zero_spread_probe.py` after the sync
-and confirm 0.00% in-session zero-spread; run all eight test suites first (standalone scripts, not
+and confirm 0.00% in-session zero-spread; run every suite in `tests/` first (standalone scripts, not
 pytest: `python tests\<name>.py`, one at a time); read `campaign_report.py` afterwards, because
 zero survivors is also what a broken engine produces.
 
@@ -383,25 +393,29 @@ and unmeasured.
 
 ## 7. WHAT'S OUTSTANDING
 
-1. **nas-orb reaches 30 clean trades**, then apply the rule written on 18 Sep exactly as written:
-   below PF 1.00 stop and archive; 1.00 to 1.25 one extension to 60; 1.25 or above continue as a
-   re-validation candidate. Bring the dashboard screenshot and a fresh `tradelog_nas-orb.csv`.
-   **Do not read interim numbers** (principle 31).
-2. **Then the decision the research has earned** (section 3): four structurally different approaches
+1. **nas-orb is EXTENDED TO 60 TRADES** (decided 5 Oct at 30: PF 1.0035, net +GBP 0.78, inside the
+   1.00 to 1.25 band; circuit breaker did not fire). **At 60: PF below 1.25 means stop and archive,
+   no further extension.** Circuit breaker stays live: stop share must stay within about 42% to 68%.
+   Bring the dashboard screenshot and a fresh `tradelog_nas-orb.csv`. **Do not read interim numbers**
+   (principle 31). *(This item read "nas-orb reaches 30" until 5 Oct.)*
+2. **Phase 3 of `docs/ROADMAP.md`: crypto perpetuals with funding rates and open interest.** New data
+   source, new fee-and-funding cost model, pre-registration committed before any result. Phases 1
+   (external-data plumbing) and 2 (COT positioning, closed) are done.
+3. **The broader decision the research has earned** (section 3): four structurally different approaches
    tested and all empty. The options are change the KIND of data (order flow, depth, positioning,
    not new rules on the same OHLC bars), finish the live test and decide, or stop. Searching harder
    is not among them.
-3. **dow and spx are stopped (12 Sep, `enabled: false`)** and are not to be restarted without
+4. **dow and spx are stopped (12 Sep, `enabled: false`)** and are not to be restarted without
    re-validation on the corrected engine. dow also under-risks at £2,000 (the 0.01-unit floor means
    it can stake ~53% of intended risk). *(This item read "re-validate or retire dow" until 24 Sep.)*
-4. 6 apt updates pending on the VPS, non-urgent.
-5. A "how this is built" page drafted for the website (`website_how_this_is_built.md`) — not
+5. 6 apt updates pending on the VPS, non-urgent.
+6. A "how this is built" page drafted for the website (`website_how_this_is_built.md`) — not
    published. It sells nothing, and must not start to: selling at 15 raises real issues (contracts
    with minors are voidable; FCA financial promotion rules). Get legal advice before any money
    changes hands.
 
 **The goal, unchanged:** find out honestly whether this makes money. On the backtest side the answer
-is no, across four structurally different approaches and 1,132 counted hypotheses. `nas_orb`'s PF
+is no, across four structurally different approaches and 1,138 counted hypotheses. `nas_orb`'s PF
 1.202 was measured on 19 Sep to be a coin flip surfacing as costs fell relative to a rising index
 (zero-cost PF 1.059 and 1.066 in the two halves of a decade), not an edge, so the live test is
 checking for surprises rather than validating anything. The polished dashboard was never evidence

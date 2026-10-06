@@ -73,13 +73,13 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. One strategy running (`nas-orb`), at 19 clean trades with a
-written stopping rule: below profit factor 1.00 at 30 trades it stops. **1,132 hypotheses tested,
-0 survivors, across four structurally different approaches** (see "Four approaches, all empty" below). 80 in the original
-notebook search (3 selected, none surviving once the backtest engine was corrected in September
-2026), 24 in a risk-sweep grid that went uncounted for three months, and 730 in the first campaign
-on the corrected research package. See "The engine was wrong" and "The first honest campaign"
-below. The live
+Live and forward-testing on demo. One strategy running (`nas-orb`). At 30 clean trades its profit
+factor was 1.0035, which under a rule written before those trades happened means exactly one
+extension, to 60, and no more; below 1.25 at 60 it stops. That is not a pass, and the reasoning is
+in "The 30-trade verdict" below. **1,138 hypotheses tested, 0 survivors**, across four
+structurally different approaches on price data and one on positioning data; the full derivation of
+that count lives in the code (`PRIOR_TRIALS` in `discover.py`) and in `docs/BACKTEST_LOG.md`, not
+here, because copies of it in documents have drifted before. The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
 HTTPS on its own domain with the raw port closed, plus a read-only wallpaper view and drawdown
 reported consistently against the backtest (see `SYSTEM_OVERVIEW.md`). Runners have request
@@ -388,6 +388,38 @@ on a chart, such as order flow and market depth; capital that opens different in
 structures; faster or cheaper execution; or luck that neither they nor anyone watching can tell apart
 from skill over a few hundred trades. Retail CFD providers are required to publish the share of
 their clients' accounts that lose money, and it is typically 70 to 80%.
+
+### Looking outside the chart (3 October 2026)
+
+If the edges that exist live in information a price chart cannot show, the next thing to test is
+exactly that information. The first candidate was positioning: the US regulator publishes, every
+week, what large speculators are holding in each futures market.
+
+That data has a trap built into it. Positions are measured on a Tuesday and published on the Friday,
+and a strategy that uses the number on the Tuesday is trading on something nobody could have known
+yet. To show how dangerous that is, the system was tested on invented data where the number
+deliberately leaked the next few days' prices: the cheat scored a profit factor of 2.23, effectively
+identical to a genuinely predictive signal planted the same way at 2.23. **By results alone, a leak
+and a real edge look the same.** So the system now refuses to use any outside data unless it states
+when that data was actually published, and checks whether an apparent edge vanishes the moment the
+data is delayed, which is what a leak does and a real signal does not.
+
+The test itself was written down and committed before any result existed. It found nothing on the
+Nasdaq, the S&P 500 or gold. The Nasdaq came closest, close enough to tempt, and it was closed
+exactly as the written rule said, because "nearly significant" on one of three markets is what luck
+looks like.
+
+### The 30-trade verdict (5 October 2026)
+
+The one live strategy reached 30 trades with a net profit of 78 pence on a GBP 2,000 practice account,
+a profit factor of 1.0035. The rule, written weeks earlier, said that anything between 1.00 and 1.25
+earns one extension to 60 trades. The 30th trade decided which side of 1.00 it landed on, by about
+80 pence.
+
+There were two ways to cheat. One was to call it a pass; it is not, because a profit factor of
+1.0035 over 30 trades is indistinguishable from no edge at all, which is what the research had
+already measured for this strategy. The other was to stop it anyway because it is "basically 1.00",
+which sounds prudent and is still a rule being renegotiated after the fact. It extends, as written.
 
 ### Account size, and why the sizing was wrong
 

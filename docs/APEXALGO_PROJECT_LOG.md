@@ -379,7 +379,26 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 20 September 2026)
+## WHERE THINGS STAND (as of 5 October 2026)
+
+- **nas-orb reached 30 clean trades and extends to 60, under the rule written on 18 September.**
+  PF 1.0035, net +GBP 0.78, decided by trade 30 by about 80p. Circuit breaker does not fire (stops
+  50% live against ~55% backtest, inside a 37-73% band fixed before computing). At 60: PF below 1.25
+  means stop and archive, no further extension. PF 1.0035 is indistinguishable from zero edge and is
+  not a pass.
+- **A research roadmap now exists** (`docs/ROADMAP.md`), testing only information outside the
+  candle, with every stop gate written before its data is seen.
+- **Phase 1 complete: external data can be used without lookahead.** `features.attach()` joins a
+  series by when it was PUBLISHED, refuses one that does not say, and `leak_check()` catches
+  timestamps that are earlier than reality. A planted leak scored PF 2.231 against 2.233 for a
+  genuine edge, so profit factor alone cannot tell them apart.
+- **Phase 2 closed: no large speculator-positioning (COT) effect on NAS100, SPX500 or XAU.** NAS100
+  missed at z -2.06 against 2.13 and closed as pre-registered. All three defects found on the way
+  were found before any result existed.
+- **Cumulative trial count 1,138.** `PRIOR_TRIALS` 172 to 178 for the six COT evaluations.
+- **Next: Phase 3, crypto perpetuals with funding rates and open interest.**
+
+### As of 20 September 2026
 
 - **Four genuinely different axes tested, all empty, each with a working control.** Technical
   signals intraday (zero-cost PF 1.0), supply and demand (mid-pack, best in space did not move),
@@ -2201,15 +2220,68 @@ invite exactly the reading-into-noise the stopping rule exists to prevent. It ge
 
 ---
 
+## PHASE 24 - Information outside the candle: plumbing built, positioning tested, nas-orb extends
+*(3 to 5 October 2026)*
+
+Four structurally different approaches on price bars had come back empty, and the reading that fit
+all of them was that edges live in information that never appears in a candle. `docs/ROADMAP.md`
+was written to test exactly that and nothing else, with every gate set before its data.
+
+### Phase 1: a way to use external data without seeing the future
+
+Every non-price dataset carries the same trap: a value is OBSERVED at one time and PUBLISHED at a
+later one. The CFTC measures positions on a Tuesday and publishes them on the Friday. Used on the
+Tuesday, the number often encodes the very returns between the two dates, and it does not look like
+a bug. It looks like an edge.
+
+`features.attach()` joins a series to bars only once each value was published before the bar's
+decision time, strictly. **There is no default from observation time**: a series that does not
+state its publication time is refused, so the assumption has to be written where it can be read.
+It also refuses names that the engine's `FastFrame` would silently rename (`namedtuple(...,
+rename=True)` turns `cot-net` into `_0`, and a strategy would read nothing, with no error).
+
+**The result that justifies the whole phase:** a planted timestamp leak scored PF **2.231** through
+the engine, against **2.233** for a genuinely predictive planted feature. Profit factor cannot tell a
+leak from an edge, and the funnel would have passed both. `leak_check()` separates them by adding
+delay: the real edge kept 96% of its signal one release later, the leak kept 2%.
+
+### Phase 2: speculator positioning closes
+
+Pre-registered and committed before any COT value met any price. Net large-speculator positioning
+as a share of open interest, trailing three-year z-score, against the following week's return.
+**No instrument passed.** NAS100 came closest at z -2.06 against 2.13, with the three-day version at
+-2.29. It closed, because those are one measurement taken twice rather than a result and its
+confirmation, and because one of three instruments landing that far out happens about 11% of the
+time by chance. All three ICs were negative (contrarian); NAS and SPX are close to one observation,
+so that is noted and not acted on. Spending the holdout on a near-miss was considered and rejected.
+
+**Three defects, every one found before any result:** `leak_check()` was calibrated on next-hour
+returns and missed a planted leak at a weekly horizon, where IC has a noise floor near +/-0.04;
+`df.asof` is a pandas method that shadowed a column; and the conservative availability rule put two
+holiday-week reports on one release instant, which crashed the first real run on its header line.
+That last one was missed because **the fixture used a perfectly regular Tuesday schedule and the
+real one is not regular.**
+
+### nas-orb at 30: extend, as written
+
+PF 1.0035, net +GBP 0.78, decided by trade 30 by 80p. The 18 September rule says one extension to
+60, and that is what happens. Two opposite temptations were both refused: calling it a pass, and
+stopping anyway because it is "basically 1.00". The circuit breaker needed a number the rule never
+gave it, so one was fixed before the exit mix was computed, and it did not fire. The trade log also
+showed that the 10R target has never been reached in 30 live trades or the backtest: the strategy
+is, in practice, "stop at -1R or close at the session end". Recorded, not acted on.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 0 survivors from 1,132 hypotheses tested, once the engine
+4. Most strategies fail honest testing. 0 survivors from 1,138 hypotheses tested, once the engine
    was correct, is the system working rather than a failure of it. (Was "0 from 80" before Phase 17,
    then "0 from 834" until 24 September, when a review found it had not been updated after Phases
-   21 and 22.)
+   21 and 22, then 1,132 until Phase 24.)
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.
@@ -2281,13 +2353,29 @@ invite exactly the reading-into-noise the stopping rule exists to prevent. It ge
     nothing. Read-only verification first, live actions never as a test.
 31. **Do not record interim readings of a pre-registered test.** They invite reading into noise,
     which is what the stopping rule exists to prevent. Record at the decision point.
-32. **State a test's power before reading its output.** The edge test cannot detect a change in
+32. **A fixture must carry the irregularities of the real data, not an idealised version.** The COT
+    fixture used a perfectly regular Tuesday schedule, so it never produced two reports sharing a
+    release instant, and the first real run crashed on exactly that. Model holidays, gaps and
+    renames, or the test only proves the code works on data that does not exist.
+33. **A rule with no number is not finished.** The circuit breaker said "diverges" and named no
+    threshold. One had to be fixed at the decision point, before computing, which is the last safe
+    moment to do it. Every gate should carry its number when it is written.
+34. **A near-miss is the case pre-registration exists for.** NAS100 at z -2.06 against 2.13 is
+    exactly where "it's basically there" sounds reasonable. The gate decided before the result, so
+    the result does not get to argue with it.
+35. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
 
 ## REMAINING / FUTURE
 
-**As of 20 September 2026, the decision stands and has more evidence behind it.** Two further axes
+**As of 5 October 2026, the work follows `docs/ROADMAP.md`.** Phase 0 (nas-orb) extends to 60;
+Phase 1 (external-data plumbing) is complete; Phase 2 (COT positioning) closed with no large effect.
+**Next is Phase 3: crypto perpetuals, with funding rates and open interest**, which needs a new data
+source and a new cost model (funding settles every one to eight hours and can pay as well as cost),
+and gets its own pre-registration committed before any result exists.
+
+**As of 20 September 2026, the decision stood and had more evidence behind it.** Two further axes
 (cross-sectional momentum, regime switching) were tested after it was written and both came back
 empty. The three options are unchanged: change the space more radically than any axis tested so far
 (different data types, not different rules on the same bars), finish the live test on nas-orb, or

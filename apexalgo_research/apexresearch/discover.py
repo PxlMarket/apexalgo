@@ -67,8 +67,13 @@ from .engine import SizingSpec, config_hash
 #                      real data three times (twice with a broken surrogate,
 #                      once fixed); the real-data side was identical every
 #                      time, so these are 50 looks, not 150.
+#   cot            6   cot_screen.py, 3 October 2026, Phase 2 of docs/ROADMAP.md:
+#                      one pre-registered test (docs/COT_PREREG.md) on three
+#                      instruments, each under two availability rules (the
+#                      primary Friday release and +3 days). Every evaluation on
+#                      real data counts, including the robustness reruns.
 #   ------------------
-#   total        172
+#   total        178
 #
 # The counting rule: one trial is one (entry, filter, exit, family, gran,
 # params) evaluated against a given dataset, or in the notebook era one
@@ -79,7 +84,7 @@ from .engine import SizingSpec, config_hash
 #
 # EVERY FUTURE SCREEN GETS ADDED HERE BEFORE THE NEXT CAMPAIGN RUNS.
 # --------------------------------------------------------------------------
-PRIOR_TRIALS = 172
+PRIOR_TRIALS = 178
 PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 

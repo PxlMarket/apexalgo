@@ -111,6 +111,36 @@ perpetual's premium over the previous eight hours, which moves with recent price
 short-term price reversal or momentum wearing a funding label. Before any campaign, a passing
 instrument must show the effect survives controlling for the previous interval's own return.
 
+## Amendment, 5 October 2026: the price-reversal control, defined before it runs
+
+The primary screen passed on both instruments (BTCUSDT IC -0.040, z -2.58; ETHUSDT IC -0.032,
+z -2.07; both held at +1 hour; `leak_check` flagged neither). The gate above requires a passing
+instrument to survive controlling for the previous interval's own return before any campaign. That
+requirement named the control but not the test, so the test is fixed here, before any code that
+computes it exists.
+
+**Control variable:** for each settlement, the log return of the previous non-overlapping interval:
+from the entry bar of the previous settlement to the entry bar of this one. It is fully known at the
+decision, and it is exactly the observation before the target.
+
+**Test:** the partial Spearman correlation of z with the target, holding the previous return fixed.
+All three are rank-transformed; z and the target are each regressed on the previous return's ranks;
+the residuals are correlated. Significance uses `r x sqrt(n - 2)`.
+
+**Pass, per instrument:** the partial correlation has the **same sign** as the instrument's own
+uncontrolled IC on the same rows, and clears **|z| > 1.96** (unchanged Bonferroni over two).
+Primary availability only; the delay has already been tested.
+
+**Fail:** the instrument closes. Its apparent funding effect was ordinary short-term price reversal
+reached by a longer road, which is the specific failure this control exists to catch.
+
+**Also reported, because it involves no forward return:** the correlation between z and the
+previous return, which measures how much the funding signal is simply lagged price. **Not
+computed:** the previous return's own correlation with the target. That would be a look at an 8-hour
+reversal hypothesis, which is a different idea with its own pre-registration if anyone wants it.
+
+**Trials:** two more (one per instrument). `PRIOR_TRIALS` 182 to **184**.
+
 ## What is deliberately NOT computed
 
 Other horizons, raw (un-normalised) funding, other window lengths, other coins, open interest, and

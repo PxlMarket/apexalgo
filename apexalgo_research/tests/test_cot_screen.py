@@ -32,7 +32,20 @@ t = pd.date_range("2010-01-04", "2021-12-30", freq="h", tz="UTC")
 N = len(t)
 decide = (t + pd.Timedelta(hours=1)).astype("datetime64[ns, UTC]").to_numpy()
 
-as_of = pd.Series(pd.date_range("2004-01-06", "2021-12-28", freq="7D"))   # Tuesdays
+# Weekly Tuesdays, WITH holiday weeks like the real schedule. The first version
+# of this fixture used a perfectly regular Tuesday series, so it never produced
+# two reports released at the same instant, and the real run crashed on exactly
+# that. Shifting a Tuesday to Wednesday maps it to the FOLLOWING Friday, the same
+# instant as the next report: the real Jul 2000 / Jan 2007 pattern. Mondays are
+# added too, which map to their own Friday and must NOT collide.
+_tue = pd.date_range("2004-01-06", "2021-12-28", freq="7D")
+_sched = pd.Series(_tue)
+_rng = np.random.default_rng(31)
+_wed = _rng.choice(np.arange(5, len(_tue) - 5), 12, replace=False)
+_mon = _rng.choice(np.setdiff1d(np.arange(5, len(_tue) - 5), np.r_[_wed, _wed + 1]), 12, replace=False)
+_sched.iloc[_wed] = _sched.iloc[_wed] + pd.Timedelta(days=1)
+_sched.iloc[_mon] = _sched.iloc[_mon] - pd.Timedelta(days=1)
+as_of = _sched
 avail = availability(as_of)
 eff = avail.astype("datetime64[ns, UTC]").to_numpy()
 K = len(as_of)
@@ -94,6 +107,9 @@ c_lk = cot(x_lk, extra=wrong)
 res_lk_true = screen(px_lk, c_lk, "TEST")
 res_lk_wrong = screen(px_lk, c_lk, "TEST", avail_col="wrong_avail")
 
+from cot_screen import prepare
+_coll = int(pd.Series(avail).duplicated().sum())
+print(f"fixture schedule: {K} reports, {_coll} release instants shared by two reports\n")
 print(f"Bonferroni threshold |z| > {Z_CRIT:.2f}\n")
 print(f"{'case':<28}{'n':>5}{'IC':>9}{'z':>8}{'IC +3d':>9}{'z +3d':>8}  leak?  passes")
 for lab, r in (("null", res_null), ("positive", res_pos),
@@ -118,6 +134,21 @@ check(not res_lk_wrong["gate"]["robust"],
       "...and it is the +3-day rule that catches it, as designed")
 check(res_lk_wrong["leak"]["suspect_leak"],
       "...and leak_check flags it independently")
+check(_coll >= 10, "the fixture really does contain shared release instants (holiday weeks)")
+# keep-the-newer rule, checked directly
+_two = pd.DataFrame({"instrument": "T", "as_of": pd.to_datetime(["2010-01-06", "2010-01-12"]),
+                     "avail_time": availability(pd.Series(pd.to_datetime(["2010-01-06", "2010-01-12"]))),
+                     "oi": 1.0, "nc_long": [1.0, 2.0], "nc_short": 0.0})
+check(_two.avail_time.nunique() == 1, "a Wednesday and the next Tuesday share one release instant")
+_hist = pd.concat([pd.DataFrame({"instrument": "T",
+                                 "as_of": pd.date_range("2005-01-04", periods=160, freq="7D"),
+                                 "oi": 1.0, "nc_long": np.arange(160.0), "nc_short": 0.0}), _two])
+_hist["avail_time"] = availability(_hist.as_of.reset_index(drop=True)).values
+_p = prepare(_hist, "T")
+_kept = _p[_p.as_of.isin(_two.as_of)]
+check(len(_kept) == 1 and _kept.as_of.iloc[0] == pd.Timestamp("2010-01-12"),
+      "where two reports share an instant, the NEWER as-of is the one kept")
+check(_p.avail_time.is_unique, "after prepare(), every release instant is unique")
 check(0.05 < res_pos["primary"]["mde"] < 0.15,
       "the stated minimum detectable IC is in the range the pre-registration claims")
 

@@ -53,12 +53,28 @@ def trailing_z(x: pd.Series) -> pd.Series:
     return (x - r.mean()) / r.std(ddof=1)
 
 
-def prepare(cot: pd.DataFrame, instrument: str) -> pd.DataFrame:
+def prepare(cot: pd.DataFrame, instrument: str,
+            avail_col: str = "avail_time") -> pd.DataFrame:
+    """Feature per report, then one report per release instant.
+
+    Ordered by AS-OF date, which is strictly increasing, not by availability,
+    which is not: in holiday weeks the availability rule maps a Wednesday as-of
+    to the FOLLOWING Friday, the same instant as the next Tuesday report. Real
+    data has two such instants per index (Jul 2000, Jan 2007) and three for gold
+    (Oct 1992, Jul 2000, Jan 2007). Sorting by availability left their order to
+    chance, and features.attach() refused to proceed, which is what crashed the
+    first real run on 3 October, before any result had been printed.
+
+    z is computed over EVERY published report, since all of them are genuine
+    history. Then, where two reports become public at the same instant, the
+    NEWER as-of is kept, because a trader at that instant holds the newer one.
+    """
     c = cot[cot.instrument == instrument].copy()
-    c = c[c.as_of < pd.Timestamp(SPLIT_DATE)].sort_values("avail_time").reset_index(drop=True)
+    c = c[c.as_of < pd.Timestamp(SPLIT_DATE)].sort_values("as_of").reset_index(drop=True)
     c["x"] = (c.nc_long - c.nc_short) / c.oi
     c["z"] = trailing_z(c.x)
-    return c
+    c = c.drop_duplicates(avail_col, keep="last")
+    return c.sort_values(avail_col).reset_index(drop=True)
 
 
 def per_report(frame: pd.DataFrame, c: pd.DataFrame, avail_col: str = "avail_time",
@@ -94,7 +110,7 @@ def ic_test(pairs: pd.DataFrame) -> dict:
 def screen(frame: pd.DataFrame, cot: pd.DataFrame, instrument: str,
            avail_col: str = "avail_time") -> dict:
     """The whole pre-registered test for one instrument."""
-    c = prepare(cot, instrument)
+    c = prepare(cot, instrument, avail_col)
     prim = ic_test(per_report(frame, c, avail_col))
     rob = ic_test(per_report(frame, c, avail_col, ROBUST_LATENCY))
     pairs = per_report(frame, c, avail_col)

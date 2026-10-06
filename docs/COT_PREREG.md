@@ -60,6 +60,20 @@ the following Monday; this covers every such case.
 **A result must hold under BOTH.** If it holds only under the earlier time, the edge depends on
 information that may not have been public yet, and it is rejected.
 
+**Amendment, 3 October 2026, before any result was seen.** The first real run of `cot_screen.py`
+crashed on its first instrument, after printing only its header and before any IC, z or verdict.
+Cause: the availability rule maps a Wednesday as-of date to the FOLLOWING Friday, which is the same
+instant as the next Tuesday report. The real data has two such shared instants per index (July 2000,
+January 2007) and three for gold (October 1992, July 2000, January 2007), and `features.attach()`
+refused to let sort order decide between them. This file did not specify what happens then.
+
+Resolution: the feature is computed over **every** published report in as-of order, since all of them
+are genuine history. Where two reports become public at the same instant, the **newer** as-of is kept,
+because a trader at that instant holds the newer one. For the indices both collisions predate the
+price data, so no target changes; for gold one observation of roughly 820 is affected. Decided and
+committed before any result existed. The fixture that missed this used a perfectly regular Tuesday
+schedule; it now contains holiday weeks.
+
 ## Target
 
 The log return from the first H1 bar whose decision time falls strictly after a report becomes

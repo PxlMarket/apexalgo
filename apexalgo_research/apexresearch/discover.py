@@ -72,8 +72,12 @@ from .engine import SizingSpec, config_hash
 #                      instruments, each under two availability rules (the
 #                      primary Friday release and +3 days). Every evaluation on
 #                      real data counts, including the robustness reruns.
+#   funding        6   Phase 3, 5 October 2026 (docs/FUNDING_PREREG.md): the
+#                      funding screen on BTCUSDT and ETHUSDT under two
+#                      availability rules (4), plus the pre-registered
+#                      price-reversal control on both (2).
 #   ------------------
-#   total        178
+#   total        184
 #
 # The counting rule: one trial is one (entry, filter, exit, family, gran,
 # params) evaluated against a given dataset, or in the notebook era one
@@ -84,7 +88,7 @@ from .engine import SizingSpec, config_hash
 #
 # EVERY FUTURE SCREEN GETS ADDED HERE BEFORE THE NEXT CAMPAIGN RUNS.
 # --------------------------------------------------------------------------
-PRIOR_TRIALS = 178
+PRIOR_TRIALS = 184
 PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 

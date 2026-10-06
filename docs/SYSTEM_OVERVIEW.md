@@ -225,6 +225,11 @@ accounts used for the July forward test), `-005` (spare).
 - **A split date applied retrospectively does not create a clean holdout.** `SPLIT_DATE` was set to
   2022-01-01 in September, which did not un-see the 2024-26 data the notebooks had already mined for
   months. An audit file that starts counting the day it is written counts nothing that came before.
+- **A first pass gets the strictest reading, not the gentlest.** Every null was easy to accept. The
+  funding pass is the first result tempting enough to stop checking, so it is reported as marginal,
+  correlated across instruments, one of six screens, and cleared of one confound only.
+- **When a fixture fails, decide whether the fixture or the test is wrong, then change only that.**
+  The sign-flip fixture expected the wrong answer; the test stayed as committed.
 - **A fixture must carry the real data's irregularities.** The COT fixture used a perfectly regular
   Tuesday schedule and never produced two reports sharing a release instant; the real schedule has
   holiday weeks, and the first real run crashed on exactly that. Model holidays, gaps and renames.
@@ -300,6 +305,7 @@ apexresearch/strategies.py  entry/filter/exit primitives and the config generato
 apexresearch/metrics.py     PF, Sharpe, deflated Sharpe, BH-FDR, bootstrap, concentration
 apexresearch/funnel.py      the eleven gates, in cheap-first order, plus batch-level FDR
 apexresearch/features.py    external data joined by PUBLICATION time; leak_check() for bad timestamps
+apexresearch/crypto.py      Binance archive formats; CRYPTO_SPLIT_DATE; a loader that cannot return holdout
 apexresearch/discover.py    campaign runner; PRIOR_TRIALS and its derivation live here
 apexresearch/sync.py        CLI data pull. `--start auto` uses each instrument's own DATA_START
 tests/                      regression, controls, and fix-specific suites (listed in the table below)
@@ -324,6 +330,9 @@ data or results directories.
 | `xsec_screen.py` | Cross-sectional momentum on daily bars across a wide universe. Standalone: no engine, no funnel. Measures each instrument's real-quote start itself and prints its own minimum detectable Sharpe. | 20 Sep |
 | `cot_fetch.py` | Fetches CFTC Commitments of Traders (Legacy Futures Only) for NAS100, SPX500 and XAU from the CFTC's own API, **by contract code, never by name**, and stamps every row with a conservative publication time. Refuses to save if any availability lands less than three days after its as-of date. | 3 Oct |
 | `cot_screen.py` | The pre-registered Phase 2 test and nothing else (see `docs/COT_PREREG.md`). | 3 Oct |
+| `crypto_fetch.py` | Binance USD-M perpetual prices and funding from the public archive, BTCUSDT and ETHUSDT, January 2020 to the month before the crypto split. **Verifies every file against its published SHA-256** and downloads nothing at or after the split. | 5 Oct |
+| `funding_screen.py` | The pre-registered Phase 3 test (see `docs/FUNDING_PREREG.md`). | 5 Oct |
+| `funding_control.py` | The pre-registered price-reversal control for a funding pass. | 5 Oct |
 | `regime_null.py` | Zero-cost profit factor per (entry, volatility x trend regime), scored against a SURROGATE null that preserves bar contiguity and volatility structure. Student-t on the estimated sd. **Never compare it against 1.0**; see Phase 22. | 20 Sep |
 
 Tests are standalone scripts, **not pytest**: each ends in a module-level `raise SystemExit`, which
@@ -340,6 +349,8 @@ crashes collection. Run `python tests\<name>.py`, one at a time.
 | `test_review_fixes.py` | the sensitivity gate is not vacuous; BH runs over the full trial count |
 | `test_wf_and_clustering_fixes.py` | walk-forward windows are calendar spans; DSR and bootstrap cluster by day; `costs_measured` gate |
 | `test_features.py` | external data: null, planted-edge and planted-LEAK controls, through rank correlation and through the engine; every guard in `attach()` |
+| `test_funding_screen.py` | the funding screen's null, positive and leak controls on deliberately irregular data (ms jitter, a pinned stretch, 4h intervals, missing hours); a series stamped 8h early must be refused by leak_check, since +1h cannot catch it |
+| `test_funding_control.py` | reversal-only must close although its raw z is -8.4; a genuine same-direction effect survives; a residual pointing the other way closes |
 | `test_cot_screen.py` | the COT screen's null, positive and leak controls on a schedule WITH holiday weeks; the newer report wins a shared release instant |
 | `test_supply_demand.py` | no lookahead (the impulse bar cannot fire its own zone); zones fire once, expire, and die when broken; every sensitivity neighbour produces a sample |
 
@@ -433,9 +444,8 @@ checked**. Full detail in `BACKTEST_LOG.md` and Phase 17 of `APEXALGO_PROJECT_LO
    every hypothesis evaluated outside the funnel: the notebook era, and every pre-screen, since a
    screen that changes what gets tested is a trial. **Read the number from the code, not from this
    file.** The comment block above it carries the derivation, and
-   `tests/test_wf_and_clustering_fixes.py` asserts it. **As of 5 October it is 178** (80 batches
-   1-7, 24 batch 8, 13 batch 9, 4 pre-screens, 1 cross-sectional screen, 50 regime cells, 6 COT
-   evaluations).
+   `tests/test_wf_and_clustering_fixes.py` asserts it. **This file deliberately does not state the
+   value.** It went stale three times when it did, the last time the same day it was written.
    **Every new screen must be added to it before the next campaign runs.** The in-run count is
    hash-set based and handles itself. Undercounting is the same class of error as correcting BH
    against survivors instead of trials.
@@ -565,10 +575,12 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   every era; and the 2026 anchor is 7 paired stop fills. **More importantly it is moot:** with all
   costs removed NAS100 session_orb sits at 1.059 and 1.066 in the two halves, both intervals
   containing 1.0. There is no edge under the costs for a better model to reveal.
-- **The work now follows `docs/ROADMAP.md` (5 October 2026).** Phase 1 complete (external data
-  attached by publication time, `features.py`); Phase 2 closed (no large COT positioning effect, see
-  `BACKTEST_LOG.md`). **Next: Phase 3, crypto perpetuals with funding and open interest**, which needs
-  a new data source, a fee-and-funding cost model, and a pre-registration committed first.
+- **Phase 3 is at Step 3 (5 October 2026, evening).** Funding rates on BTCUSDT and ETHUSDT passed
+  the pre-registered screen and the price-reversal control (`BACKTEST_LOG.md`). That is a screen
+  pass, not an edge. **Next: a costed trading rule, pre-registered with its pass criteria.** The funnel
+  refuses estimated costs and no crypto fills have been measured, so the spread must first be
+  measured from Binance's historical quote data. The crypto holdout (2024 onward) is NOT downloaded.
+  Phases 1 and 2 are complete and closed respectively; see `docs/ROADMAP.md`.
 - **The decision below now has four empty axes behind it (20 September 2026).** Cross-sectional
   momentum on daily bars across 30 instruments returned Sharpe -0.125, and regime switching between
   strategies found no cell beating a calibrated null on either instrument. The options are
@@ -612,7 +624,7 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   got no exercise. Median PF 0.576, best 1.011, negative per-trade Sharpe on 717 of 718. A cost
   decomposition rules out an engine artefact **and** rules out an edge hiding under the costs: with
   spread, slippage and financing zeroed, profit factors sit at 1.004-1.070. Project total at that
-  date 834 strategies tested, 857 hypotheses; **1,138 hypotheses as of 5 October**, 0 validated
+  date 834 strategies tested, 857 hypotheses; **1,144 hypotheses as of 5 October**, 0 validated
   edges.
 - **Measure DE30 and JP225 execution costs off real candles**, add them to `STOP_SLIPPAGE` and
   `FIN_PER_UNIT_NIGHT`, run `zero_spread_probe.py` on their history and set their `DATA_START`.

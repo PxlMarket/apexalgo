@@ -379,7 +379,22 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 5 October 2026)
+## WHERE THINGS STAND (as of 5 October 2026, evening)
+
+- **The first pre-registered pass in the project: crypto funding rates.** On BTCUSDT and ETHUSDT
+  perpetuals, unusually high funding (relative to 90 days) was followed by weaker eight-hour returns:
+  IC -0.040 (z -2.58) and -0.032 (z -2.07), holding one hour later, with no sign of a timestamp leak.
+  **It survived the pre-registered price-reversal control** because the signal barely tracks the
+  last eight hours of price at all.
+- **A screen pass, not an edge.** Marginal, BTC and ETH are close to one observation, it is the sixth
+  idea screened (roughly 47% chance one passes by luck), longer trends are untested, and the edge may
+  be about the size of the fees. Step 3 (a costed trading rule) is the step most likely to end it.
+- **The holdout (2024 onward) has not been downloaded.** Train 2020-2023, a crypto-specific split
+  fixed before any data was examined.
+- **Cumulative trial count 1,144.** `PRIOR_TRIALS` 178 to 184.
+- **nas-orb continues to 60 trades** under the extension decided at 30.
+
+### As of 5 October 2026, earlier
 
 - **nas-orb reached 30 clean trades and extends to 60, under the rule written on 18 September.**
   PF 1.0035, net +GBP 0.78, decided by trade 30 by about 80p. Circuit breaker does not fire (stops
@@ -2273,15 +2288,67 @@ is, in practice, "stop at -1R or close at the session end". Recorded, not acted 
 
 ---
 
+## PHASE 25 - Funding rates pass a screen, and the most important thing about that is what it isn't
+*(5 October 2026)*
+
+Phase 3 of the roadmap: crypto perpetual futures, where funding (what longs pay shorts, or the
+reverse, every eight hours) is information that never appears on a price chart.
+
+### Verifying the data before designing around it
+
+Every assumption was checked against the source first, and several would have been wrong. Binance's
+live API refused the request outright (HTTP 451), so only the public archive is used. The archive
+starts in January 2020, not at the contracts' launch. Old price files have no header row. Every file
+has a published SHA-256, now checked on every download. **And the one that mattered most: whether a
+funding rate's timestamp is the start or the end of its period.** Stamped at the start, every value
+would be eight hours early, which is the leak that Phase 1 showed scores like a real edge. Checked
+against Binance's own premium index: each rate tracks the eight hours before its stamp more than the
+eight after, so it is the end.
+
+**The split was fixed before any data was looked at.** Train 2020-2023 covers a boom, a crash and a
+recovery; the project-wide 2022 split would have tested on one long bull market where "funding
+predicts returns" and "everything went up" cannot be told apart. The holdout from 2024 is not even
+downloaded.
+
+### The result
+
+Both instruments passed: negative, consistent one hour later, no leak signature. Then the
+pre-registered control, built because funding comes from the last eight hours' premium and could
+simply be price reversal: **both survived, because the signal barely tracks the previous interval's
+price at all** (correlations -0.005 and 0.07). Its fixtures had shown pure reversal can manufacture a
+raw z of -8.42 with no funding information, so the risk was real and is now ruled out.
+
+**One fixture expected the wrong answer and the gate was right.** The first "genuine effect" fixture
+had funding's own information pushing returns the opposite way to the raw correlation. It closed,
+under the pre-registered same-sign rule, and that is correct: what passed the screen would then have
+been reversal, and the leftover a different effect that never passed anything. The test was left
+untouched; the case was kept as a control with its expectation corrected, and the intended case
+(same direction) was added beside it.
+
+### Why it is still more likely noise than edge
+
+Marginal, especially ETH. BTC and ETH are nearer one observation than two. Sixth idea screened,
+roughly 47% chance at least one passes by luck. Only the previous interval was controlled, not
+longer trends. And the effect is about the size of a fee round trip. **This is the first idea that
+has earned a Step 3, not the first edge.**
+
+### A practical obstacle surfaced
+
+The funnel refuses estimated execution costs. No crypto fills have ever been measured here, so before
+any costed rule can pass, the spread has to be measured, from Binance's historical quote data if it
+exists for this period.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 0 survivors from 1,138 hypotheses tested, once the engine
-   was correct, is the system working rather than a failure of it. (Was "0 from 80" before Phase 17,
-   then "0 from 834" until 24 September, when a review found it had not been updated after Phases
-   21 and 22, then 1,132 until Phase 24.)
+4. Most strategies fail honest testing. 0 survivors of the full funnel from 1,144 hypotheses
+   tested, once the engine was correct, is the system working rather than a failure of it. One
+   pre-registered SCREEN has been passed (Phase 25); that is a narrowing, not a survivor. (Was "0 from
+   80" before Phase 17, then "0 from 834" until 24 September, then 1,132 and 1,138.)
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.
@@ -2363,17 +2430,36 @@ is, in practice, "stop at -1R or close at the session end". Recorded, not acted 
 34. **A near-miss is the case pre-registration exists for.** NAS100 at z -2.06 against 2.13 is
     exactly where "it's basically there" sounds reasonable. The gate decided before the result, so
     the result does not get to argue with it.
-35. **State a test's power before reading its output.** The edge test cannot detect a change in
+35. **A pass is the most dangerous result.** Every null in this project was easy to accept. The first
+    pass is where the temptation to stop checking is strongest, so it gets the strictest reading:
+    marginal, correlated across instruments, one of several ideas screened, and only one confound
+    ruled out.
+36. **When a fixture fails, ask whether the fixture or the test is wrong, and change only the one
+    that is.** The sign-flip fixture failed because it was built expecting the wrong answer. The test
+    stayed untouched and the case became a control. Changing the test to make a fixture pass would
+    have been tuning the instrument to the answer.
+37. **Fix the holdout before looking, and where possible, do not download it.** Data that is not on
+    disk cannot be looked at by accident.
+38. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
 
 ## REMAINING / FUTURE
 
-**As of 5 October 2026, the work follows `docs/ROADMAP.md`.** Phase 0 (nas-orb) extends to 60;
-Phase 1 (external-data plumbing) is complete; Phase 2 (COT positioning) closed with no large effect.
-**Next is Phase 3: crypto perpetuals, with funding rates and open interest**, which needs a new data
-source and a new cost model (funding settles every one to eight hours and can pay as well as cost),
-and gets its own pre-registration committed before any result exists.
+**As of 5 October 2026 evening, Phase 3 is at Step 3.** The funding screen passed on BTCUSDT and
+ETHUSDT and survived the price-reversal control. **Step 3:** a trading rule pre-registered with its
+pass criteria, charged exchange fees, funding paid or received at every settlement, and slippage. The
+first job is measuring the spread from Binance's historical quote data, because the funnel refuses
+estimated costs. **Step 4:** per-year robustness, parameter sensitivity, deflated Sharpe at the full
+trial count, and whether funding is just tracking a longer price trend. **Step 5:** download the
+holdout and look once. **Step 6:** paper forward test, which needs a venue the user can legally use.
+Each step is more likely to close it than pass it.
+
+*(Superseded 5 October evening: Phase 3 was "next", needing data, a cost model and a
+pre-registration. The cost model is deferred until a screen passes, and one now has.)*
+
+**As of 5 October 2026, the work followed `docs/ROADMAP.md`.** Phase 0 (nas-orb) extended to 60;
+Phase 1 (external-data plumbing) complete; Phase 2 (COT positioning) closed with no large effect.
 
 **As of 20 September 2026, the decision stood and had more evidence behind it.** Two further axes
 (cross-sectional momentum, regime switching) were tested after it was written and both came back

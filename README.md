@@ -76,8 +76,10 @@ never actually validated.
 Live and forward-testing on demo. One strategy running (`nas-orb`). At 30 clean trades its profit
 factor was 1.0035, which under a rule written before those trades happened means exactly one
 extension, to 60, and no more; below 1.25 at 60 it stops. That is not a pass, and the reasoning is
-in "The 30-trade verdict" below. **1,138 hypotheses tested, 0 survivors**, across four
-structurally different approaches on price data and one on positioning data; the full derivation of
+in "The 30-trade verdict" below. **1,144 hypotheses tested, 0 survivors of the full process**,
+across four structurally different approaches on price data, one on positioning data, and one on
+crypto funding data, which became the first idea to pass a pre-registered screen (see "A first pass,
+read strictly" below); the full derivation of
 that count lives in the code (`PRIOR_TRIALS` in `discover.py`) and in `docs/BACKTEST_LOG.md`, not
 here, because copies of it in documents have drifted before. The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
@@ -408,6 +410,29 @@ The test itself was written down and committed before any result existed. It fou
 Nasdaq, the S&P 500 or gold. The Nasdaq came closest, close enough to tempt, and it was closed
 exactly as the written rule said, because "nearly significant" on one of three markets is what luck
 looks like.
+
+### A first pass, read strictly (5 October 2026)
+
+Crypto perpetual futures, contracts that never expire, use a mechanism called funding: every eight
+hours, whichever side is more crowded pays the other. When far more traders want to be long than
+short, longs pay shorts. That payment is public, and it is information that never appears on a
+price chart.
+
+The test, written down and committed before any result existed, asked whether unusually high
+funding predicts the next eight hours. On Bitcoin and Ethereum it did: when longs were paying
+heavily, the following period tended to be weaker. It held when the data was delayed, showed none
+of the signs of a timing leak, and survived a further check that it was not simply the market
+reversing its last move, a check written down before it ran.
+
+**It is the first idea in this project to pass a pre-registered test, and it is still more likely
+to be noise than an edge.** The effect is barely above what the test could detect. Bitcoin and
+Ethereum move together, so two passes are closer to one. It was the sixth idea tested this way, and
+with that many attempts, one passing by luck alone is close to a coin flip. And the advantage is
+about the same size as the cost of trading it.
+
+Most of the work, and most of the ways it could still fail, are ahead: turning it into a trading
+rule and charging it real costs, testing it year by year, and then one look at nearly three years
+of data that has deliberately not even been downloaded yet.
 
 ### The 30-trade verdict (5 October 2026)
 

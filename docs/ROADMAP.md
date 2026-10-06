@@ -2,14 +2,14 @@
 
 Written 3 October 2026. Dates in the chart are nominal; shift them to whenever work actually starts.
 
-## Status (5 October 2026)
+## Status (5 October 2026, evening)
 
 | phase | outcome |
 |---|---|
 | 0, nas-orb | **extended to 60 trades.** PF 1.0035 at 30, inside the 1.00 to 1.25 band; circuit breaker did not fire |
 | 1, external-data plumbing | **complete.** All three controls pass; `features.py`, `tests/test_features.py` |
 | 2, COT positioning | **closed.** No large effect on any instrument; NAS100 nearest at z -2.06 against 2.13 |
-| 3, crypto perpetuals | **next** |
+| 3, crypto perpetuals | **screen PASSED on BTC and ETH funding, and survived the reversal control.** At Step 3, a costed trading rule. A screen pass, not an edge |
 | 4, survivor path | not reached |
 
 Details of each outcome are in `BACKTEST_LOG.md`. The plan below is unchanged from when it was

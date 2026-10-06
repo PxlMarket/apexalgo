@@ -35,17 +35,20 @@ Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipy
 
 ## Running total
 
-**Hypotheses tested: 1,138. Survivors: 0.** One authoritative figure, the one that feeds the
+**Hypotheses tested: 1,144. Survivors of the full funnel: 0.** (One pre-registered SCREEN has now
+been passed, by funding rates on crypto perpetuals in Phase 3; a screen pass is not a survivor, see
+below.) One authoritative figure, the one that feeds the
 deflated-Sharpe bar; its derivation is directly below and in `PRIOR_TRIALS` in `discover.py`.
 
 *(Until 24 September this line read "Strategies tested: 834", a count of configurations that
 predated batch 11 and both of the 20 September axes, and sat directly above a figure of 1,132 that
 contradicted it. Two numbers labelled as the total is how a record drifts, so there is now one.)*
 
-**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,138** (178 counted outside the
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,144** (184 counted outside the
 funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen, 50 regime
-cells and 6 COT evaluations, plus 960 distinct configs on record in `results.parquet`). Was 1,081
-before 20 September and 1,132 before 3 October. Sensitivity
+cells, 6 COT evaluations and 6 funding evaluations, plus 960 distinct configs on record in
+`results.parquet`). Was 1,081 before 20 September, 1,132 before 3 October and 1,138 before the
+Phase 3 screen. Sensitivity
 neighbours are deliberately excluded: they can only reject a config, never be selected as one, so
 they carry no selection risk. **Pre-screens ARE counted**: each evaluated a config against this data
 and each informed what got tested next, and a screen that changes what gets tested is a trial.
@@ -1195,6 +1198,81 @@ because of what the test showed is exactly what the rules forbid.
 
 **At 60 trades: PF below 1.25 means stop and archive, no further extension.** The circuit breaker
 stays active, and its 95% band narrows to roughly 42% to 68% by then.
+
+## Phase 3: crypto funding rates pass the screen and the reversal control (5 October 2026)
+
+**The first result in the project to pass a pre-registered test.** Read what follows as exactly
+that and no more: a screen pass narrows the search, it does not establish an edge.
+
+Pre-registered in `docs/FUNDING_PREREG.md`, committed before any funding rate met any price, with
+the control test added by a dated amendment before it ran.
+
+### Data, verified rather than assumed
+
+Binance USD-M perpetuals, BTCUSDT and ETHUSDT, from the public archive at `data.binance.vision`
+(the live API returned HTTP 451, "restricted location"). Every one of 192 files was checked against
+its published SHA-256. History starts January 2020, not at the contracts' launch. Old price files
+have no header row. **`calc_time` was verified to be the END of each funding period** by comparing
+each rate with Binance's premium index: it tracks the eight hours before its stamp (0.913, 0.586)
+more than the eight after (0.732, 0.437). Each instrument: 35,064 hourly bars with zero missing
+hours and 4,383 settlements, every one eight hours apart, at most 47 ms of jitter.
+
+**A crypto-specific split, fixed before any data was examined:** train 2020-2023 (boom, crash,
+recovery), holdout from 1 January 2024. The project-wide 2022 split would have left a test window
+that is almost entirely the 2020-21 bull market. **The holdout has not been downloaded.**
+
+### The screen
+
+Funding just settled, z-scored over its trailing 90 days, against the return over the next funding
+interval. Two-sided, Bonferroni over two, |z| > 1.96; must also hold one hour later; `leak_check`
+must not flag it. Smallest detectable |IC| stated in advance: 0.030.
+
+| instrument | n | IC | z | +1 hour IC | +1 hour z | leak_check ratio | gate |
+|---|---|---|---|---|---|---|---|
+| BTCUSDT | 4,203 | -0.0398 | -2.58 | -0.0319 | -2.07 | 0.73 | **passes** |
+| ETHUSDT | 4,203 | -0.0319 | -2.07 | -0.0387 | -2.51 | 0.97 | **passes** |
+
+Negative on both: when funding is unusually high relative to the last 90 days (longs paying shorts
+heavily), the next eight hours tend to be weaker. `leak_check` shows the gradual decay of a real
+signal, not the collapse of a leak.
+
+### The price-reversal control
+
+Funding is built from the perpetual's premium over the previous eight hours, so a pass could have
+been ordinary short-term reversal. The pre-registered control holds the previous interval's return
+fixed:
+
+| instrument | raw z | partial z | corr(z, previous return) | gate |
+|---|---|---|---|---|
+| BTCUSDT | -2.58 | -2.58 | -0.005 | **survives** |
+| ETHUSDT | -2.07 | -2.08 | +0.072 | **survives** |
+
+**The control had almost nothing to remove**: the funding z-score barely tracks the previous eight
+hours of price. Its fixtures had shown that pure reversal with no funding information can produce a
+raw z of -8.42, so this was a real risk, now ruled out for that specific explanation.
+
+### Why this is still more likely noise than edge
+
+- **It is marginal.** ETH cleared 1.96 by about 0.1, and both effects sit just above the smallest
+  detectable 0.030.
+- **BTC and ETH are not two independent confirmations.** Prices and funding both move together.
+- **It is the sixth structurally different idea screened.** Each was allowed roughly a 10% chance of
+  a false pass, so across six the chance of at least one by luck alone is roughly 47%.
+- **The control only ruled out the previous interval.** Funding high against a 90-day baseline could
+  coincide with a multi-day rally that then fades; that remains open for Step 4.
+- **The edge may be the size of the fees.** An IC near 0.04 implies a few hundredths of a percent per
+  eight hours, the order of a round trip. Shorting into high funding collects funding, and the
+  signal is persistent so positions would not flip every period, but whether that is enough is
+  Step 3's question.
+
+### What happens next, in order
+
+Step 3: a trading rule, pre-registered with its pass criteria, charged fees, funding and slippage.
+**The funnel refuses estimated execution costs**, and no crypto fills have ever been measured here,
+so the spread must be measured from Binance's historical quote data before Step 3 can pass anything.
+Step 4: per-year robustness, parameter sensitivity, deflated Sharpe at the full trial count, and the
+longer-trend question above. Step 5: download the holdout and look once. Step 6: paper forward test,
+which needs a venue the user can legally use.
 
 ## Notes on specific results worth remembering
 

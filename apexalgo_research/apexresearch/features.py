@@ -163,8 +163,19 @@ def leak_check(frame: pd.DataFrame, feat: pd.DataFrame, *,
       A TIMESTAMP LEAK collapses ABRUPTLY: once the added latency exceeds how
         early the timestamp really was, the stolen information is gone.
 
-    Flags when IC at one full release interval of delay falls below `cliff` of
-    its undelayed value, provided the undelayed IC is at least `min_ic`.
+    Flags when the AVERAGE IC across delays of half an interval or more falls
+    below `cliff` of the undelayed IC, provided the undelayed IC clears BOTH
+    `min_ic` and three standard errors.
+
+    REVISED 3 October 2026, before any real data, after a COT fixture exposed a
+    flaw. The first version compared IC at exactly one interval of delay. That
+    was calibrated on next-bar returns, where IC is precise. At a WEEKLY horizon,
+    overlapping week-long returns leave only ~n/horizon independent observations
+    and the IC carries a noise floor near +/-0.04. A planted leak collapsed from
+    0.146 to 0.049 within 1.75 days, an unmistakable signature, but the single
+    one-interval point happened to read 0.053, giving a ratio of 0.36 against a
+    0.25 threshold, and it was NOT flagged. Averaging the later delays cuts that
+    noise by roughly sqrt(3). The threshold itself is unchanged.
 
     LIMITATION, stated rather than hidden: a genuinely fast-decaying signal
     looks the same as a leak to this test. It is a warning to go and check the
@@ -188,8 +199,16 @@ def leak_check(frame: pd.DataFrame, feat: pd.DataFrame, *,
 
     ic0 = rows[0]["ic"]
     at1 = next((r["ic"] for r in rows if r["delay_x_interval"] == 1.0), np.nan)
-    ratio = (at1 / ic0) if (np.isfinite(ic0) and abs(ic0) > 0 and np.isfinite(at1)) else np.nan
-    suspect = bool(np.isfinite(ic0) and abs(ic0) >= min_ic
+    late = [r["ic"] for r in rows if r["delay_x_interval"] >= 0.5 and np.isfinite(r["ic"])]
+    ic_late = float(np.mean(late)) if late else np.nan
+    ratio = (ic_late / ic0) if (np.isfinite(ic0) and abs(ic0) > 0 and np.isfinite(ic_late)) else np.nan
+    # Noise floor from the EFFECTIVE sample: overlapping horizon-bar returns are
+    # not independent, so n bars carry roughly n / horizon observations.
+    n_eff = max(rows[0]["n"] / max(horizon, 1), 1.0)
+    se = 1.0 / np.sqrt(n_eff)
+    floor = max(min_ic, 3.0 * se)
+    suspect = bool(np.isfinite(ic0) and abs(ic0) >= floor
                    and np.isfinite(ratio) and ratio < cliff)
     return {"release_interval": interval, "rows": rows, "ic0": ic0,
-            "ic_at_one_interval": at1, "ratio": ratio, "suspect_leak": suspect}
+            "ic_at_one_interval": at1, "ic_late_mean": ic_late, "ratio": ratio,
+            "ic_se": se, "floor": floor, "suspect_leak": suspect}

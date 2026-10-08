@@ -141,6 +141,78 @@ reversal hypothesis, which is a different idea with its own pre-registration if 
 
 **Trials:** two more (one per instrument). `PRIOR_TRIALS` 182 to **184**.
 
+## Amendment, 8 October 2026: Step 3, the costed trading rule, defined before it runs
+
+The price-reversal control passed on both instruments (BTCUSDT partial z -2.58, ETHUSDT -2.08). Step 3
+asks whether the signal survives being traded. Everything below was fixed, and agreed with the user,
+before any strategy return was computed. Costs are from `docs/CRYPTO_COSTS.md`.
+
+**Signal:** the screen's own z, from the same `trailing_z` function, at each settlement, primary
+availability only.
+
+**State machine,** one decision per settlement, position `s` in {-1, 0, +1}:
+
+1. if `s = -1` and `z <= 0`, or `s = +1` and `z >= 0`: go flat;
+2. then, if flat: `z > +1` goes short, `z < -1` goes long.
+
+Both steps apply in the same decision, so a jump from above +1 to below -1 while short exits and
+re-enters long at once (two sides of fees). A missing z (warm-up or a pinned window) changes nothing.
+
+**Execution:** a market order filled at the close of the first hourly bar whose decision time is
+strictly after the settlement, the same price the screen measured from. A position open at the end
+of the training window is closed at the last bar's close and charged its exit fee.
+
+**Size:** 1x notional, no leverage, no stop. On entry, notional equals current equity. Units are then
+held unchanged until exit, so the position is marked to market every hour and is not rebalanced.
+
+**Costs:**
+
+- **6 bp of notional per side** (5 bp taker fee plus 1 bp spread allowance), on every entry and exit;
+- **funding, exact:** at every settlement strictly after the entry fill and at or before the exit
+  fill, the position pays `units x price x rate` if long and receives it if short (negative rates
+  reverse this). The price is the close of the hourly bar ending at the settlement.
+
+**Accounting:** equity is marked every hour. A trade is one entry to its exit; its net P&L includes
+both fees and all funding during the hold. Profit factor is gross winning trades over gross losing
+trades.
+
+**Pass, per instrument, all three:**
+
+| gate | threshold |
+|---|---|
+| profit factor, net of all costs | at least 1.25 |
+| completed trades | at least 30 |
+| profit factor with fees and spread doubled (12 bp per side) | above 1.00 |
+
+**Also reported, not gated:** maximum drawdown of hourly equity at 1x, net return, annualised Sharpe
+of daily equity changes, time in market, average hold, and how much of the P&L came from funding as
+against price.
+
+**Revision, 8 October 2026, before any strategy return was computed.** The gates were first agreed as
+four: the three above with at least 100 trades, plus maximum drawdown at most 25%. Calibration on
+synthetic markets at the real volatility (hourly sd 0.0074 BTC, 0.0093 ETH, measured from prices
+alone) showed that test could not detect a real edge:
+
+| gate set | noise passes | screen-sized edge passes (IC about -0.03) |
+|---|---|---|
+| as first agreed | 0 of 28 | 0 of 8 even at **six times** that size (IC -0.25, PF 21) |
+| as revised | 1 of 28 (about 4%) | 18 of 28 (about 64%) |
+
+Two gates caused it. **Drawdown at 1x depends on size, not edge**: at 70 to 90% annual volatility and
+no stop it ran 31 to 48% even with a very large planted edge, and any size small enough to pass would
+be a size chosen to pass. **100 trades suited strategies that trade daily**: a 90-day z-score moves
+slowly, and four years produced about 82 trades. 30 is the project's own minimum sample. Drawdown
+still matters for real money; it gets a limit at Step 4, applied to the position size chosen there.
+**No real-data return existed when this was decided**, and every figure in the table reproduces
+exactly from `tests/calibrate_funding_gates.py` with fixed seeds. Under noise at 1x the median
+drawdown was 70% (BTC volatility) and 90% (ETH): that is what the size, not the signal, does.
+
+**If it fails on an instrument, that instrument closes.** No other threshold, exit rule, size or cost
+assumption is tried in its place: those are Step 4 robustness checks on a rule that has PASSED, never
+a search for one that does.
+
+**Trials:** four (two instruments, each at normal and doubled costs). `PRIOR_TRIALS` 184 to **188**.
+
 ## What is deliberately NOT computed
 
 Other horizons, raw (un-normalised) funding, other window lengths, other coins, open interest, and

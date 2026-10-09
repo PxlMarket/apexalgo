@@ -264,3 +264,42 @@ hypothesis with its own pre-registration and trial count.
 
 Four evaluations on real data (two instruments under two availability rules). `PRIOR_TRIALS` goes
 from 178 to **182**, recorded before any further campaign runs.
+
+## Result, 9 October 2026: Step 4 check 1 fails, Phase 3 closes
+
+Run once, after the Step 4 amendment above was committed and pushed (`051b5ff`), with
+`python funding_dsr.py` on BTCUSDT train and validation data:
+
+| measure | value |
+|---|---|
+| completed trades | 176 |
+| per-trade Sharpe (net return over entry equity) | +0.1181 |
+| luck bar: expected maximum Sharpe at 1,148 trials | 0.2483 |
+| skew / kurtosis | +3.639 / 30.675 |
+| **DSR** | **0.0179** (must exceed 0.95) |
+
+**Check 1 fails. Phase 3 closes as pre-registered.** Checks 2 to 5 were not run. The holdout (2024
+onward) was not downloaded and will not be for this hypothesis.
+
+**Against the expectation written before it ran:** DSR landed inside the estimated 0.01 to 0.03. The
+per-trade Sharpe came in slightly above the estimated 0.07 to 0.11, not by enough to matter.
+
+**Reading it, as the power statement above requires:** the Step 3 result cannot be told apart from
+the best of 1,148 hypotheses by luck. That does not prove the funding effect absent; a planted edge
+the size of the screen's also failed this check.
+
+**Two facts worth keeping:**
+
+- **The profit sat in a few trades.** Skew +3.6 and kurtosis 30.7 mean a handful of large winners
+  carried PF 1.306. Positive skew RAISES the DSR in this formula, so the fail is not a tail penalty.
+- **What clearing the bar would have taken.** With the funnel's own formula at 1,148 trials and these
+  tails, the same per-trade Sharpe would need about 1,550 trades (this rule made 176), or at 176
+  trades a per-trade Sharpe of about 0.35. Computed from `metrics.deflated_sharpe`'s formula with the
+  measured skew and kurtosis held fixed; it reproduces the 0.0179 above exactly.
+
+**Trials:** none added; this re-measured the Step 3 strategy. `PRIOR_TRIALS` stays **188**, cumulative
+**1,148**.
+
+**Not tried in its place, per "What is deliberately NOT computed":** other windows, thresholds,
+coins, open interest, a maker-fee version, or a smaller trial count. Each would be a new hypothesis
+with its own pre-registration and trial count, and none is planned.

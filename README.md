@@ -76,10 +76,11 @@ never actually validated.
 Live and forward-testing on demo. One strategy running (`nas-orb`). At 30 clean trades its profit
 factor was 1.0035, which under a rule written before those trades happened means exactly one
 extension, to 60, and no more; below 1.25 at 60 it stops. That is not a pass, and the reasoning is
-in "The 30-trade verdict" below. **1,144 hypotheses tested, 0 survivors of the full process**,
+in "The 30-trade verdict" below. **1,148 hypotheses tested, 0 survivors of the full process**,
 across four structurally different approaches on price data, one on positioning data, and one on
-crypto funding data, which became the first idea to pass a pre-registered screen (see "A first pass,
-read strictly" below); the full derivation of
+crypto funding data, which became the first idea to pass a pre-registered screen and then closed
+when its trading result could not be told apart from luck (see "A first pass, read strictly" and
+"The first pass closes" below); the full derivation of
 that count lives in the code (`PRIOR_TRIALS` in `discover.py`) and in `docs/BACKTEST_LOG.md`, not
 here, because copies of it in documents have drifted before. The live
 system is rebuilt into the multi-account production line with dashboard controls, now served over
@@ -433,6 +434,29 @@ about the same size as the cost of trading it.
 Most of the work, and most of the ways it could still fail, are ahead: turning it into a trading
 rule and charging it real costs, testing it year by year, and then one look at nearly three years
 of data that has deliberately not even been downloaded yet.
+
+### The first pass closes (9 October 2026)
+
+The funding idea was taken the rest of the way, with every rule written down before its result.
+Trading costs were measured from the exchange's own records rather than guessed: almost all of the
+cost is the exchange fee. Then it was turned into a simple trading rule, short when funding is
+unusually high and long when unusually low, and charged those fees plus every funding payment.
+
+On Bitcoin it made money: a profit factor of 1.31 over 176 trades across four years. On Ethereum it
+lost, and Ethereum closed. So Bitcoin went on to the hardest check, the one every idea in this
+project faces: given over a thousand ideas tried, is this result better than the best of a thousand
+coin flips? It was not. The check scored 0.018 against a pass mark of 0.95, close to the figure
+predicted in writing before it ran. Most of the profit came from a handful of large trades.
+
+**So the first idea ever to pass a screen here closed at the next serious test, and the nearly
+three years of data held back to judge it were never downloaded.** That does not prove funding carries no
+information; it shows this much data cannot separate it from luck. Even a pass would not have been
+usable: UK rules bar retail customers from crypto derivatives.
+
+What it leaves is an honest constraint. After 1,148 ideas, anything new has to be much stronger, or
+trade far more often, to stand out from chance. That is the cost of having looked so hard, and it is
+not waived for a new kind of data. The live strategy runs on to 60 trades, and no new research starts
+without a free data source that is genuinely different and tradeable from here.
 
 ### The 30-trade verdict (5 October 2026)
 

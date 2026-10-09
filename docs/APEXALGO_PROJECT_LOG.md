@@ -379,7 +379,17 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 5 October 2026, evening)
+## WHERE THINGS STAND (as of 9 October 2026)
+
+- **Phase 3 is closed.** The funding signal, traded with measured costs, passed on BTCUSDT (PF 1.306,
+  176 trades) and closed on ETHUSDT (PF 0.950). BTCUSDT then failed the first pre-registered Step 4
+  check: deflated Sharpe 0.018 against 0.95 at 1,148 trials. Nothing further ran, and the holdout
+  was never downloaded. See Phase 26.
+- **Cumulative trial count 1,148.** `PRIOR_TRIALS` 184 to 188 (the four Step 3 evaluations).
+- **Decided: nas-orb runs to 60, and no new research phase starts without a free, tradeable,
+  genuinely different data source** (`docs/ROADMAP.md`, "Decision, 9 October 2026").
+
+### As of 5 October 2026, evening
 
 - **The first pre-registered pass in the project: crypto funding rates.** On BTCUSDT and ETHUSDT
   perpetuals, unusually high funding (relative to 90 days) was followed by weaker eight-hour returns:
@@ -2340,15 +2350,75 @@ exists for this period.
 
 ---
 
+## PHASE 26 - The first pass meets the trial count, and closes
+*(6 to 9 October 2026)*
+
+### Costs, measured before anything was designed
+
+The funnel refuses estimated execution costs, and nothing crypto had ever been traded here. Binance
+publishes best bid and ask quotes only from May 2023, so earlier years were measured from trades: a
+taker buy fills at the ask and a taker sell at the bid, so opposite-side trades within 100 ms bracket
+the spread. **Validated on the one kind of day where both exist, it matched the quoted median
+exactly** (BTC 0.040 bp, ETH 0.061 bp). Across fifteen sampled days, including both crashes in the
+window, the half-spread at the strategy's trading times peaked at 0.72 bp. **The cost is the fee.**
+Charged 6 bp per side (the current 5 bp taker fee throughout, although it was 4 bp for part of the
+period, plus 1 bp of spread) and every funding payment exactly. Recorded in `docs/CRYPTO_COSTS.md`.
+
+### Step 3: a gate that could not pass anything
+
+The rule was simple and fixed in advance: short above a funding z of +1, long below -1, flat at zero,
+1x notional, no stop. The gates were agreed as PF 1.25, 100 trades, drawdown at most 25%, and PF
+above 1 at doubled costs.
+
+**Before any real return was computed, the gates were run on synthetic markets at the real
+volatility, and they could not detect a real edge.** Zero of eight planted edges passed, even at six
+times the screen's size. Drawdown at 1x with no stop was 70 to 90% on pure noise: it measured the
+position size, not the signal. And a slow 90-day z-score made about 82 trades in four years, so a
+100-trade minimum belonged to a daily strategy. Both were replaced, drawdown deferred to a sizing
+check, 100 trades to the project's own 30. Revised, the gates passed 1 of 28 noise runs and 18 of 28
+screen-sized edges. The change was agreed and committed before the real run.
+
+| | trades | PF | PF at 12 bp | DD at 1x | verdict |
+|---|---|---|---|---|---|
+| BTCUSDT | 176 | 1.306 | 1.227 | 46.3% | passes |
+| ETHUSDT | 200 | 0.950 | 0.901 | 81.4% | closes |
+
+### Step 4, check 1: the bar every idea faces
+
+Five robustness checks were pre-registered in order, stopping at the first fail, starting with the
+funnel's own deflated Sharpe at the full 1,148 trials. **The expected result was written down first:
+very likely a fail, DSR about 0.01 to 0.03**, and its power stated: a planted edge the size of the
+screen's scored 0.208 and failed too.
+
+**DSR 0.0179.** Per-trade Sharpe 0.118 against a luck bar of 0.248. Inside the prediction. A few large
+trades carried the profit factor (skew +3.6, kurtosis 30.7). Checks 2 to 5 did not run, and the
+holdout was never downloaded.
+
+### What it means
+
+Not that funding carries no information. That with four years of one coin and 1,148 hypotheses
+behind it, this result is indistinguishable from the best of a thousand coin flips, which is the bar
+every earlier idea was held to. At these tails the same per-trade Sharpe would have needed about
+1,550 trades.
+
+**The miss worth owning.** The roadmap noted in passing that exchanges need users to be 18 and some
+do not serve the UK, and said to check later. The larger fact was that the FCA bans crypto
+derivatives for UK retail outright, so a crypto-perp edge was never tradeable from here. The research
+was still a valid test of "outside the candle", but tradeability should be the first filter on a
+data source, not a footnote.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
 2. The holdout is looked at once. Sample size matters — reject anything under ~30 trades.
 3. Win rate is meaningless without profit factor.
-4. Most strategies fail honest testing. 0 survivors of the full funnel from 1,144 hypotheses
+4. Most strategies fail honest testing. 0 survivors of the full funnel from 1,148 hypotheses
    tested, once the engine was correct, is the system working rather than a failure of it. One
-   pre-registered SCREEN has been passed (Phase 25); that is a narrowing, not a survivor. (Was "0 from
-   80" before Phase 17, then "0 from 834" until 24 September, then 1,132 and 1,138.)
+   pre-registered SCREEN was passed (Phase 25) and closed at Step 4 (Phase 26); a screen pass was a
+   narrowing, never a survivor. (Was "0 from 80" before Phase 17, then "0 from 834" until 24
+   September, then 1,132, 1,138 and 1,144.)
 5. Live bugs are invisible in backtest — they only show up by auditing live behaviour
    against the strategy spec. Trusting "it feels off" and digging in caught real bugs.
 6. Better to skip a trade than to take an oversized one that breaks the risk budget.
@@ -2443,8 +2513,30 @@ exists for this period.
 38. **State a test's power before reading its output.** The edge test cannot detect a change in
     signal smaller than about 0.45 in profit factor. Without that written down, its "no change"
     result reads as a finding rather than as silence.
+39. **A gate that cannot pass a planted edge is not a gate.** Step 3's first gates passed nothing,
+    not even an edge six times the size of the real one. Calibrate a gate against a planted
+    positive at realistic volatility before trusting what it rejects, and revise it before the real
+    result exists, never after.
+40. **Write the expected result before running.** Check 1's DSR was predicted at 0.01 to 0.03 and came
+    in at 0.018. A prediction on record makes a surprise visible and makes rationalising the
+    outcome afterwards much harder.
+41. **The trial count is the price of every look, and it only rises.** At 1,148 trials the luck bar
+    is about 3.3 divided by the square root of the trade count. A new kind of data does not get a
+    fresh count; resetting it would make a pass mean nothing.
+42. **Check that a result could be used before spending weeks testing for it.** A crypto-perp edge
+    could not have been traded from the UK at all. Tradeability is the first filter on a data source.
 
 ## REMAINING / FUTURE
+
+**As of 9 October 2026, Phase 3 is closed and the next decision is nas-orb at 60.** Below PF 1.25 at
+60 trades it stops and is archived. No new research phase starts unless a data source turns up that
+is free, has the history for a training window and an unseen holdout, is usable on instruments Oanda
+offers, and is genuinely different from price, positioning and funding. Crypto perpetual work is
+over: an edge there could not be traded from the UK. Stopping with the documented answer remains a
+legitimate outcome.
+
+*(Superseded 9 October: the paragraph below described Steps 3 to 6. Steps 3 and 4 ran; Phase 3
+closed at Step 4, check 1.)*
 
 **As of 5 October 2026 evening, Phase 3 is at Step 3.** The funding screen passed on BTCUSDT and
 ETHUSDT and survived the price-reversal control. **Step 3:** a trading rule pre-registered with its

@@ -2,18 +2,21 @@
 
 Written 3 October 2026. Dates in the chart are nominal; shift them to whenever work actually starts.
 
-## Status (5 October 2026, evening)
+## Status (9 October 2026)
 
 | phase | outcome |
 |---|---|
 | 0, nas-orb | **extended to 60 trades.** PF 1.0035 at 30, inside the 1.00 to 1.25 band; circuit breaker did not fire |
 | 1, external-data plumbing | **complete.** All three controls pass; `features.py`, `tests/test_features.py` |
 | 2, COT positioning | **closed.** No large effect on any instrument; NAS100 nearest at z -2.06 against 2.13 |
-| 3, crypto perpetuals | **screen PASSED on BTC and ETH funding, and survived the reversal control.** At Step 3, a costed trading rule. A screen pass, not an edge |
+| 3, crypto perpetuals | **closed at Step 4.** Funding passed the screen and the reversal control; as a costed rule BTCUSDT passed (PF 1.306, 176 trades) and ETHUSDT closed (PF 0.950); BTCUSDT then failed the deflated Sharpe check, DSR 0.018 against 0.95. Holdout never downloaded |
 | 4, survivor path | not reached |
 
 Details of each outcome are in `BACKTEST_LOG.md`. The plan below is unchanged from when it was
-written, so that it can be read against what actually happened.
+written, so that it can be read against what actually happened. What happens next is in
+"Decision, 9 October 2026" at the end.
+
+*(Phase 3's row read "screen PASSED ... At Step 3" until 9 October.)*
 
 ## Where this starts from
 
@@ -207,3 +210,33 @@ tested, under a new name.
 | 2 | does positioning predict index and gold returns | a few days |
 | 3 | do funding and open interest predict crypto returns | a new cost model plus a few days |
 | 4 | is a survivor real | a campaign, one holdout look, a forward test |
+
+## Decision, 9 October 2026
+
+Both data phases, 2 and 3, have closed and nothing reached Phase 4, so "If every phase closes"
+above applies, and it was read before choosing.
+
+**Chosen: finish the live test, and start no new phase without a qualifying data source.**
+
+1. **nas-orb runs to 60 trades** under the rule decided at 30: below PF 1.25 at 60, it stops and is
+   archived. That is the next real decision in the project.
+2. **No new research phase starts unless a data source is found that is all three of:** free, with
+   a long enough history to hold a training window and an unseen holdout; usable on instruments
+   that can actually be traded on Oanda; and genuinely different from price bars, positioning and
+   funding. Finding one is not a reason to start; it is the condition for considering it.
+3. **Stopping with the documented answer remains a legitimate outcome**, as written above.
+
+**Why not the roadmap's own next candidates.** Order-book depth and on-chain flows are both
+crypto-shaped. A crypto perpetual edge could not be traded from here even if one passed every check:
+the FCA banned the sale of crypto derivatives to UK retail consumers from January 2021, and that ban
+stayed in place when the FCA reopened crypto exchange-traded notes to retail in 2025; exchanges also
+require users to be 18. Re-check the FCA position before relying on it. Open interest, the third
+Phase 3 idea, would be a further look at the same BTC and ETH data that just closed.
+
+**What 1,148 trials now demand.** The deflation bar scales as about 3.3 divided by the square root
+of the number of trades. Funding's per-trade Sharpe of 0.12 would have needed about 1,550 trades to
+pass; it had 176. Any future idea has to be much stronger or trade far more often, and trading more
+often makes costs bite harder. That is the honest price of every hypothesis already tested. Lowering
+the trial count, or starting a "fresh" count for a new data type, is not an option: the count is
+what makes a pass mean anything.
+

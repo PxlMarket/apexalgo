@@ -272,6 +272,15 @@ accounts used for the July forward test), `-005` (spare).
 - **State a test's power before reading its output.** The edge test cannot detect a change in signal
   smaller than about 0.45 profit factor. Without that written down, "no change detected" reads as a
   finding rather than as silence.
+- **A gate that cannot pass a planted edge is not a gate.** Phase 3's first Step 3 gates passed
+  none of eight planted edges, even at six times the real effect, because drawdown at 1x measures
+  position size and 100 trades suits a daily strategy. Calibrate gates on a planted positive at
+  realistic volatility, and revise them before the real result exists.
+- **The trial count only rises, and it sets the bar.** At 1,148 trials the deflated-Sharpe luck bar
+  is about 3.3 divided by the square root of the trade count. Funding's per-trade Sharpe of 0.12
+  needed about 1,550 trades and had 176. A new data type does not get a fresh count.
+- **Check a result could be used before testing for it.** A crypto-perp edge was never tradeable
+  from the UK (the FCA bans crypto derivatives for retail). Tradeability is the first filter.
 - **A fallback that does not log is a bug that hides.** Bug 17's first fix silently returned the
   original wrong value when its config lookup failed, so a deployed "fix" changed nothing and looked
   fine. Every fallback path should say which strategy failed and why. This matters most where the
@@ -333,6 +342,9 @@ data or results directories.
 | `crypto_fetch.py` | Binance USD-M perpetual prices and funding from the public archive, BTCUSDT and ETHUSDT, January 2020 to the month before the crypto split. **Verifies every file against its published SHA-256** and downloads nothing at or after the split. | 5 Oct |
 | `funding_screen.py` | The pre-registered Phase 3 test (see `docs/FUNDING_PREREG.md`). | 5 Oct |
 | `funding_control.py` | The pre-registered price-reversal control for a funding pass. | 5 Oct |
+| `crypto_spread.py` | Measures Binance perpetual spreads: `validate` checks the trade-based estimator against quoted spreads on a day where both exist; `days` measures sampled days in 2020-2023. Refuses holdout dates. Results in `docs/CRYPTO_COSTS.md`. | 7 Oct |
+| `funding_rule.py` | The pre-registered Phase 3 Step 3 costed trading rule: hourly mark-to-market, 6 bp per side, exact funding per settlement, stress at 12 bp. | 8 Oct |
+| `funding_dsr.py` | The pre-registered Step 4 check 1: the funnel's `deflated_sharpe()` on Step 3's per-trade returns at the full trial count. Failed 9 Oct; Phase 3 closed. | 9 Oct |
 | `regime_null.py` | Zero-cost profit factor per (entry, volatility x trend regime), scored against a SURROGATE null that preserves bar contiguity and volatility structure. Student-t on the estimated sd. **Never compare it against 1.0**; see Phase 22. | 20 Sep |
 
 Tests are standalone scripts, **not pytest**: each ends in a module-level `raise SystemExit`, which
@@ -351,6 +363,9 @@ crashes collection. Run `python tests\<name>.py`, one at a time.
 | `test_features.py` | external data: null, planted-edge and planted-LEAK controls, through rank correlation and through the engine; every guard in `attach()` |
 | `test_funding_screen.py` | the funding screen's null, positive and leak controls on deliberately irregular data (ms jitter, a pinned stretch, 4h intervals, missing hours); a series stamped 8h early must be refused by leak_check, since +1h cannot catch it |
 | `test_funding_control.py` | reversal-only must close although its raw z is -8.4; a genuine same-direction effect survives; a residual pointing the other way closes |
+| `test_funding_rule.py` | Step 3 accounting against hand-worked figures (fees, funding sign, flips, end-of-window close); fill and funding alignment with the screen; noise fails and a planted edge passes at real volatility |
+| `test_funding_dsr.py` | per-trade return by hand; `PRIOR_TRIALS` matches `discover.py`; noise fails, a very strong planted edge passes, a screen-sized one scores 0.208; the luck bar scales as 1/sqrt(trades) |
+| `calibrate_funding_gates.py` | not a test: reproduces the table that showed Step 3's first gates could not pass a planted edge, and the revised gates' noise and power rates. `funding_fixtures.py` builds its synthetic markets |
 | `test_cot_screen.py` | the COT screen's null, positive and leak controls on a schedule WITH holiday weeks; the newer report wins a shared release instant |
 | `test_supply_demand.py` | no lookahead (the impulse bar cannot fire its own zone); zones fire once, expire, and die when broken; every sensitivity neighbour produces a sample |
 
@@ -575,7 +590,13 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   every era; and the 2026 anchor is 7 paired stop fills. **More importantly it is moot:** with all
   costs removed NAS100 session_orb sits at 1.059 and 1.066 in the two halves, both intervals
   containing 1.0. There is no edge under the costs for a better model to reveal.
-- **Phase 3 is at Step 3 (5 October 2026, evening).** Funding rates on BTCUSDT and ETHUSDT passed
+- **Phase 3 is CLOSED (9 October 2026).** The costed rule passed on BTCUSDT (PF 1.306, 176 trades)
+  and closed on ETHUSDT (PF 0.950); BTCUSDT then failed Step 4 check 1, deflated Sharpe 0.018
+  against 0.95 at 1,148 trials. Holdout never downloaded. **Decided:** nas-orb runs to 60, and no new
+  research phase starts without a data source that is free, has history for a training window and
+  an unseen holdout, is usable on Oanda instruments, and is genuinely different from price,
+  positioning and funding. See `docs/ROADMAP.md`, "Decision, 9 October 2026".
+- **SUPERSEDED 9 October: Phase 3 is at Step 3 (5 October 2026, evening).** Funding rates on BTCUSDT and ETHUSDT passed
   the pre-registered screen and the price-reversal control (`BACKTEST_LOG.md`). That is a screen
   pass, not an edge. **Next: a costed trading rule, pre-registered with its pass criteria.** The funnel
   refuses estimated costs and no crypto fills have been measured, so the spread must first be
@@ -624,7 +645,7 @@ request timeouts, the manager watchdog, and the Oanda token rotation are all don
   got no exercise. Median PF 0.576, best 1.011, negative per-trade Sharpe on 717 of 718. A cost
   decomposition rules out an engine artefact **and** rules out an edge hiding under the costs: with
   spread, slippage and financing zeroed, profit factors sit at 1.004-1.070. Project total at that
-  date 834 strategies tested, 857 hypotheses; **1,144 hypotheses as of 5 October**, 0 validated
+  date 834 strategies tested, 857 hypotheses; **1,148 hypotheses as of 9 October**, 0 validated
   edges.
 - **Measure DE30 and JP225 execution costs off real candles**, add them to `STOP_SLIPPAGE` and
   `FIN_PER_UNIT_NIGHT`, run `zero_spread_probe.py` on their history and set their `DATA_START`.

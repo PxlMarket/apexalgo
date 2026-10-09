@@ -35,20 +35,20 @@ Casper Gold ORB honest retest (retired the strategy): casper_backtest_engine.ipy
 
 ## Running total
 
-**Hypotheses tested: 1,144. Survivors of the full funnel: 0.** (One pre-registered SCREEN has now
-been passed, by funding rates on crypto perpetuals in Phase 3; a screen pass is not a survivor, see
-below.) One authoritative figure, the one that feeds the
+**Hypotheses tested: 1,148. Survivors of the full funnel: 0.** (One idea passed a pre-registered
+SCREEN, funding rates on crypto perpetuals in Phase 3, and then closed at Step 4 on 9 October 2026
+on the deflated Sharpe check; see below.) One authoritative figure, the one that feeds the
 deflated-Sharpe bar; its derivation is directly below and in `PRIOR_TRIALS` in `discover.py`.
 
 *(Until 24 September this line read "Strategies tested: 834", a count of configurations that
 predated batch 11 and both of the 20 September axes, and sat directly above a figure of 1,132 that
 contradicted it. Two numbers labelled as the total is how a record drifts, so there is now one.)*
 
-**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,144** (184 counted outside the
+**Cumulative hypothesis count feeding the deflated-Sharpe bar: 1,148** (188 counted outside the
 funnel, which is 80 + 24 + 13 notebook-era, 4 pre-screens, 1 cross-sectional screen, 50 regime
-cells, 6 COT evaluations and 6 funding evaluations, plus 960 distinct configs on record in
-`results.parquet`). Was 1,081 before 20 September, 1,132 before 3 October and 1,138 before the
-Phase 3 screen. Sensitivity
+cells, 6 COT evaluations, 6 funding evaluations and 4 funding-rule evaluations, plus 960 distinct
+configs on record in `results.parquet`). Was 1,081 before 20 September, 1,132 before 3 October,
+1,138 before the Phase 3 screen and 1,144 before the Phase 3 trading rule. Sensitivity
 neighbours are deliberately excluded: they can only reject a config, never be selected as one, so
 they carry no selection risk. **Pre-screens ARE counted**: each evaluated a config against this data
 and each informed what got tested next, and a screen that changes what gets tested is a trial.
@@ -1267,12 +1267,81 @@ raw z of -8.42, so this was a real risk, now ruled out for that specific explana
 
 ### What happens next, in order
 
+*(Superseded 9 October 2026: Steps 3 and 4 ran and Phase 3 closed. See the next section.)*
+
 Step 3: a trading rule, pre-registered with its pass criteria, charged fees, funding and slippage.
 **The funnel refuses estimated execution costs**, and no crypto fills have ever been measured here,
 so the spread must be measured from Binance's historical quote data before Step 3 can pass anything.
 Step 4: per-year robustness, parameter sensitivity, deflated Sharpe at the full trial count, and the
 longer-trend question above. Step 5: download the holdout and look once. Step 6: paper forward test,
 which needs a venue the user can legally use.
+
+## Phase 3 closes: costed, traded, and deflated (6 to 9 October 2026)
+
+**The funding signal is closed.** As a costed trading rule it passed on Bitcoin and failed on
+Ethereum, and the Bitcoin result then failed the deflated Sharpe check at the full trial count by a
+wide margin. Every rule, gate and expectation below was committed before the result it governs.
+Full text: `docs/CRYPTO_COSTS.md` and the 8 and 9 October entries in `docs/FUNDING_PREREG.md`.
+
+### Costs, measured first (6 to 7 October)
+
+The funnel refuses estimated execution costs, so they were measured before any rule was designed.
+**The cost is almost entirely the exchange fee.** A trade-based spread estimator matched quoted
+spreads exactly on 15 June 2023 (BTC 0.040 bp, ETH 0.061 bp). Across fifteen sampled days in
+2020-2023, the worst half-spread in the strategy's trading window was 0.72 bp (ETH, 12 March 2020).
+Charged: **6 bp per side** (5 bp taker fee, applied throughout although it was 4 bp for part of the
+period, plus 1 bp spread allowance), **plus exact historical funding** at every settlement held
+through. Stress: 12 bp per side. Not a trial.
+
+### Step 3: the trading rule (8 October)
+
+Short when the funding z is above +1, long below -1, flat when z crosses zero; one decision per
+settlement; filled at the first hourly close after it; 1x notional, no stop.
+
+**The gates were revised before any real return existed.** As first agreed (PF 1.25, at least 100
+trades, drawdown at most 25%, PF above 1 at doubled costs), calibration on synthetic markets at the
+real volatility showed they passed 0 of 8 planted edges even at six times the screen's size. Two
+causes: drawdown at 1x size measures size, not edge (noise alone ran 70 to 90% median drawdown), and
+a 90-day z-score moves slowly and made about 82 trades in four synthetic years, so 100 trades suited
+a daily strategy, not this one.
+Revised to PF 1.25 net, at least 30 trades, PF above 1.00 at 12 bp; drawdown reported and deferred
+to a sizing check. Revised gates: 1 of 28 noise runs passed (about 4%), 18 of 28 screen-sized edges
+(about 64%). Reproducible from `tests/calibrate_funding_gates.py`.
+
+| instrument | trades | PF net | PF at 12 bp | max DD at 1x | net return, 4 years | annualised Sharpe | gate |
+|---|---|---|---|---|---|---|---|
+| BTCUSDT | 176 | 1.306 | 1.227 | 46.3% | +182.2% | 0.76 | **passes** |
+| ETHUSDT | 200 | 0.950 | 0.901 | 81.4% | -19.1% | 0.28 | **closes** |
+
+BTCUSDT P&L on 10,000 USDT: price +16,959, funding +7,014, fees -5,753; in the market 51% of hours,
+average hold 102 hours. ETHUSDT: price -3,479, funding +3,550, fees -1,984. Four trials,
+`PRIOR_TRIALS` 184 to 188.
+
+### Step 4, check 1: deflated Sharpe (pre-registered 8 October, run 9 October)
+
+Five checks in a fixed order, stopping at the first fail. Check 1 used the funnel's own
+`deflated_sharpe()` and threshold on each trade's net return over equity at entry, at 1,148 trials.
+**Written before it ran:** very likely to fail; expected DSR about 0.01 to 0.03; power stated as a
+screen-sized planted edge scoring 0.208 and failing, so a fail means "indistinguishable from luck",
+not "absent".
+
+| trades | per-trade Sharpe | luck bar | skew | kurtosis | DSR | needs |
+|---|---|---|---|---|---|---|
+| 176 | +0.1181 | 0.2483 | +3.639 | 30.675 | **0.0179** | above 0.95 |
+
+**Fails. Phase 3 closes.** Checks 2 to 5 not run, holdout not downloaded, no trial added (it
+re-measured Step 3). The result landed inside its pre-written estimate. A few large winners carried
+the profit factor (skew +3.6), and positive skew helps the DSR, so this is not a tail penalty. At the
+same per-trade Sharpe and tails it would have needed about 1,550 trades to clear the bar.
+
+### Read strictly
+
+- **It was never an edge.** Six structurally different ideas screened, one passed marginally, and
+  the deflation bar at 1,148 trials put it back among the luck.
+- **It is not proven absent either.** At this trial count, only a strong effect can be confirmed.
+- **It could not have been traded from the UK anyway.** The FCA bans the sale of crypto derivatives
+  to retail consumers. This was known in outline when Phase 3 started ("check before choosing a
+  venue") and should have been weighed then rather than deferred.
 
 ## Notes on specific results worth remembering
 

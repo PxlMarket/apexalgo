@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 5 October 2026, evening.
+Current as of 9 October 2026.
 
 ---
 
@@ -55,7 +55,7 @@ via systemd on a Hetzner VPS. UK-based, GBP. I'm 15. Started manual trading Sept
 Feb 2026, current multi-account system July 2026.
 
 The one structure that ever looked like an edge is the **New York cash-open Opening Range Breakout
-(ORB)**. **1,144 hypotheses tested** (breakdown under "Before any campaign" in section 5), 3 ever
+(ORB)**. **1,148 hypotheses tested** (breakdown under "Before any campaign" in section 5), 3 ever
 selected, **0 surviving once the backtest engine was
 corrected on 12 September 2026** (section 3). It doubles as a CV/portfolio piece, so the GitHub repo must be
 honest and unfakeable: dated logs that cross-reference git history and the broker's own records.
@@ -89,7 +89,7 @@ misses PF by 0.048 and clears the other two, but its 19.6% drawdown is partly se
 bootstrap 95th percentile of 41.0%. `dow_orb` has never been run on this engine and its old figures
 are void.
 
-**Survivors of the full funnel: 0 from 1,144 hypotheses tested (one SCREEN has been passed, see section 3). The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
+**Survivors of the full funnel: 0 from 1,148 hypotheses tested (one idea passed a SCREEN and closed at Step 4 on 9 Oct, see section 5). The old benchmark (nas PF 1.59, spx 1.39) is void. Do not quote it.**
 **"80 tested, 3 survived" is also wrong wherever you see it: 3 were SELECTED, 0 survived.**
 
 ### The win-size question is CLOSED, and the answer was not a bias
@@ -256,7 +256,17 @@ nothing for those instruments. Unlocking it there is not out-of-sample evidence.
 **`nas_orb`'s 1.202 is explained and closed.** It was measured on 2024-25, the campaign on 2012-21,
 zero overlap. Pooling, rr and sizing each ruled out separately. It still fails the 1.25 bar.
 
-**PHASE 3: THE FIRST PRE-REGISTERED PASS (5 Oct evening).** Funding rates on Binance BTCUSDT and
+**PHASE 3 IS CLOSED (9 Oct). Do not reopen it.** Costs measured (`docs/CRYPTO_COSTS.md`): 6 bp per
+side plus exact funding, stress 12 bp. Step 3 costed rule (gates revised BEFORE any real return,
+because calibration showed the first set could not pass a planted edge six times the screen's size):
+BTCUSDT PF 1.306 on 176 trades, passed; ETHUSDT PF 0.950, closed. Step 4 check 1, the funnel's own
+deflated Sharpe at 1,148 trials: **DSR 0.018 against 0.95, fail**, inside the estimate written before
+it ran. Checks 2 to 5 never ran, the holdout was never downloaded, and nothing else (other windows,
+coins, open interest, maker fees) is tried in its place. **Even a pass was untradeable here: the FCA
+bans crypto derivatives for UK retail, and exchanges need users to be 18.** Full record in
+`docs/FUNDING_PREREG.md` (result section) and `BACKTEST_LOG.md`.
+
+**PHASE 3: THE FIRST PRE-REGISTERED PASS (5 Oct evening).** *(Superseded 9 Oct by the block above.)* Funding rates on Binance BTCUSDT and
 ETHUSDT perpetuals, z-scored over 90 days, predict weaker next-8-hour returns when high: IC -0.040
 (z -2.58) and -0.032 (z -2.07). Held at +1 hour, no leak signature, and survived the
 pre-registered price-reversal control. **A screen pass, not an edge**: marginal, BTC and ETH are
@@ -407,15 +417,18 @@ and unmeasured.
    no further extension.** Circuit breaker stays live: stop share must stay within about 42% to 68%.
    Bring the dashboard screenshot and a fresh `tradelog_nas-orb.csv`. **Do not read interim numbers**
    (principle 31). *(This item read "nas-orb reaches 30" until 5 Oct.)*
-2. **Phase 3, Step 3: a costed trading rule for the funding signal.** The screen passed on BTCUSDT and
-   ETHUSDT and survived the reversal control (`docs/FUNDING_PREREG.md`, `BACKTEST_LOG.md`). Pre-register
-   the rule and its pass criteria first. **The funnel refuses estimated costs**: measure the spread
-   from Binance's historical quote data before anything can pass. **Do not download 2024 onward**;
-   that is the holdout, looked at once, in Step 5. *(Read "Phase 3 next" until 5 Oct evening.)*
-3. **The broader decision the research has earned** (section 3): four structurally different approaches
-   tested and all empty. The options are change the KIND of data (order flow, depth, positioning,
-   not new rules on the same OHLC bars), finish the live test and decide, or stop. Searching harder
-   is not among them.
+2. **No new research phase without a qualifying data source** (decided 9 Oct, `docs/ROADMAP.md`,
+   "Decision, 9 October 2026"). Phase 3 is closed. A new phase needs a data source that is free, has
+   enough history for a training window AND an unseen holdout, is usable on instruments Oanda
+   actually offers, and is genuinely different from price bars, positioning and funding. **No more
+   crypto-perp work**: untradeable from the UK. **The trial count is never reset or lowered for a new
+   data type.** At 1,148 trials the deflation bar is about 3.3 divided by the square root of the trade
+   count, so a new idea must be much stronger or much more frequent than funding was. *(This item read
+   "Phase 3, Step 3: a costed trading rule" until 9 Oct.)*
+3. **The broader decision the research has earned** (section 3): six structurally different
+   approaches, two of them on outside data, all closed. Chosen 9 Oct: finish the live test (item 1)
+   and decide from there. Stopping with the documented answer stays legitimate. Searching harder is
+   not an option. *(This item listed the options without a choice until 9 Oct.)*
 4. **dow and spx are stopped (12 Sep, `enabled: false`)** and are not to be restarted without
    re-validation on the corrected engine. dow also under-risks at £2,000 (the 0.01-unit floor means
    it can stake ~53% of intended risk). *(This item read "re-validate or retire dow" until 24 Sep.)*
@@ -426,8 +439,9 @@ and unmeasured.
    changes hands.
 
 **The goal, unchanged:** find out honestly whether this makes money. On the backtest side the answer
-is no, across four structurally different approaches on price data and 1,144 counted hypotheses,
-with one pre-registered screen passed since on crypto funding data and still far from proven. `nas_orb`'s PF
+is no, across four structurally different approaches on price data and 1,148 counted hypotheses,
+with one pre-registered screen passed since on crypto funding data, which then closed when its
+trading result could not be told apart from luck. `nas_orb`'s PF
 1.202 was measured on 19 Sep to be a coin flip surfacing as costs fell relative to a rising index
 (zero-cost PF 1.059 and 1.066 in the two halves of a decade), not an edge, so the live test is
 checking for surprises rather than validating anything. The polished dashboard was never evidence

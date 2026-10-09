@@ -213,6 +213,46 @@ a search for one that does.
 
 **Trials:** four (two instruments, each at normal and doubled costs). `PRIOR_TRIALS` 184 to **188**.
 
+## Amendment, 8 October 2026: Step 4, ordered robustness checks, defined before any runs
+
+**Step 3 result,** under the gates committed at `21fed37` before it ran: BTCUSDT PF 1.306, 176 trades,
+PF 1.227 at 12 bp, drawdown at 1x 46%: **passes, continues to Step 4.** ETHUSDT PF 0.950, PF 0.901 at
+12 bp, drawdown 81%: **closes.** P&L split for BTCUSDT on 10,000: price +16,959, funding +7,014,
+fees -5,753. Four trials: `PRIOR_TRIALS` 184 to 188, cumulative 1,148.
+
+**Step 4 applies to BTCUSDT only.** The checks run **in this order and stop at the first fail**,
+because a later check cannot rescue an earlier failure and every extra computation is another look:
+
+1. **Deflated Sharpe.** `deflated_sharpe()` from `apexresearch/metrics.py`, the funnel's own function,
+   with its own threshold: **DSR above 0.95**. Observations: each completed Step 3 trade's net P&L
+   divided by account equity at its entry, so compounding equity does not distort the result. Trials:
+   **1,148**, the full cumulative count. One instrument and non-overlapping trades, so no clustering.
+   This re-measures the Step 3 strategy and adds no trial.
+2. **Not just market exposure.** Daily strategy returns regressed on Bitcoin's daily close-to-close
+   returns over the same days. **Pass: intercept (alpha) above zero with Newey-West t at least 1.96**
+   (5 lags).
+3. **Per year.** Net profit factor above 1.00 in **at least three** of 2020, 2021, 2022 and 2023,
+   each trade assigned to the year it closed in.
+4. **Sensitivity.** All four neighbours, entry threshold 0.75 and 1.25 and z window 60 and 120 days,
+   one change at a time, keep **net PF above 1.00**. Each neighbour is a new configuration and counts
+   as a trial.
+5. **Sizing.** The largest fixed fraction of equity, in steps of 0.05x up to 1x, whose hourly drawdown
+   stays **at or under 25%**, must still show a **positive net return**.
+
+**Expectation, stated before running:** check 1 is very likely to fail. With 176 trades and 1,148
+trials, `deflated_sharpe()` puts the luck bar at a per-trade Sharpe of 0.248, and passing needs about
+0.37, roughly a profit factor of 2.5. A PF of 1.306 implies about 0.07 to 0.11. Those figures come
+from the funnel's function on synthetic series only. They are an estimate; the measured value decides.
+
+**Power, stated before running.** On synthetic markets at Bitcoin's real volatility, through Step 3's
+own simulation (`tests/test_funding_dsr.py`): pure noise scored DSR 0.000; a planted edge far stronger
+than anything seen (IC -0.27) scored 0.991 and passed; **a planted edge the size of the screen's
+(IC -0.045) scored 0.208 and failed.** So at 1,148 trials this check can only confirm a strong edge.
+**A fail means the result cannot be told apart from the best of 1,148 hypotheses by luck. It does not
+prove the funding effect absent**, and it is the bar this project set for every idea before this one.
+
+**If check 1 fails, Phase 3 closes** with no further checks run and no holdout downloaded.
+
 ## What is deliberately NOT computed
 
 Other horizons, raw (un-normalised) funding, other window lengths, other coins, open interest, and

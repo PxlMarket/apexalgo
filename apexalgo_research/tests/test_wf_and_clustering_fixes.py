@@ -108,8 +108,8 @@ check(s1["n_obs"] == s2["n_obs"] == 1000, "one trade per day: clustering changes
 
 print("\n=== 4. data_tag and the trial count ===")
 import apexresearch.discover as DIS
-check(DIS.PRIOR_TRIALS == 184,
-      "PRIOR_TRIALS == 184 (80+24+13 + 4 screens + 1 xsec + 50 regime + 6 COT + 6 funding)")
+check(DIS.PRIOR_TRIALS == 188,
+      "PRIOR_TRIALS == 188 (80+24+13 + 4 screens + 1 xsec + 50 regime + 6 COT + 6 funding + 4 rule)")
 check(DIS.PRIOR_TRIALS_IS_FLOOR is False, "no uncounted batches remain")
 check(DIS.run.__defaults__ is not None, "run() is importable")
 

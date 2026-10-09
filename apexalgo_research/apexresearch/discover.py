@@ -76,8 +76,11 @@ from .engine import SizingSpec, config_hash
 #                      funding screen on BTCUSDT and ETHUSDT under two
 #                      availability rules (4), plus the pre-registered
 #                      price-reversal control on both (2).
+#   funding rule   4   Phase 3 Step 3, 8 October 2026 (docs/FUNDING_PREREG.md):
+#                      the costed trading rule on BTCUSDT and ETHUSDT, each at
+#                      6 and 12 bp per side.
 #   ------------------
-#   total        184
+#   total        188
 #
 # The counting rule: one trial is one (entry, filter, exit, family, gran,
 # params) evaluated against a given dataset, or in the notebook era one
@@ -88,7 +91,7 @@ from .engine import SizingSpec, config_hash
 #
 # EVERY FUTURE SCREEN GETS ADDED HERE BEFORE THE NEXT CAMPAIGN RUNS.
 # --------------------------------------------------------------------------
-PRIOR_TRIALS = 184
+PRIOR_TRIALS = 188
 PRIOR_TRIALS_IS_FLOOR = False    # every batch in BACKTEST_LOG.md is now counted.
 
 

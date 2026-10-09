@@ -102,7 +102,8 @@ def simulate(frame: pd.DataFrame, funding: pd.DataFrame, z: np.ndarray,
         fee = abs(units) * px * c
         cash += units * px - fee
         fees += fee
-        trades.append({"entry_i": entry_i, "exit_i": i, "dir": s, "pnl": cash - entry_eq})
+        trades.append({"entry_i": entry_i, "exit_i": i, "dir": s, "pnl": cash - entry_eq,
+                       "entry_eq": entry_eq})
         units, s, entry_i, entry_eq = 0.0, 0, None, None
 
     def open_pos(i, new_s):

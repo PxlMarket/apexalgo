@@ -23,7 +23,7 @@ tries not to fool itself, and the record of every time it did anyway.
 | Structurally different approaches tried | 6: technical signals, supply and demand zones, cross-sectional momentum, regime switching, institutional positioning (COT), crypto funding rates |
 | Closest call | Crypto funding rates passed a pre-registered screen and a control, made PF 1.31 as a costed rule on Bitcoin, then scored a deflated Sharpe of **0.018** against a pass mark of 0.95 |
 | Bugs found and fixed | 18, several of them in my own validation engine, some of which had been **inflating** results |
-| Live | One strategy (NAS100 opening-range breakout) on a demo account, under a stop rule written before its results |
+| Live | The last strategy (NAS100 opening-range breakout) was stopped on 4 December 2026 by a rule written before its results: profit factor 0.90 at 60 trades against a required 1.25 |
 
 ## Why it might be worth your time
 

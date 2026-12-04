@@ -1199,6 +1199,36 @@ because of what the test showed is exactly what the rules forbid.
 **At 60 trades: PF below 1.25 means stop and archive, no further extension.** The circuit breaker
 stays active, and its 95% band narrows to roughly 42% to 68% by then.
 
+## nas-orb at 60 clean trades: stopped (4 December 2026)
+
+| | at 60 (the decision) | at 66 (when stopped) |
+|---|---|---|
+| trades | 60 (18 wins, 42 losses) | 66 (20 wins, 46 losses) |
+| net P&L | **-GBP 46.66** | -GBP 81.80 |
+| profit factor | **0.902** | 0.846 |
+| exit mix | stop 53%, session close 45%, target 2% | stop 55%, close 44%, target 2% |
+
+**Under the rule written on 18 September and confirmed at 30 trades: below PF 1.25 at 60 means stop
+and archive, no further extension. PF was 0.902. Stopped.** Trades 31 to 60 alone made PF 0.812.
+
+**It ran 6 trades past the decision point** (trade 60 was 24 November; it was stopped on 4 December).
+The rule lived in the docs, not the code, and nobody checked at 60. Recorded as it happened. The
+verdict is taken at trade 60 as written; the extra six do not change it in either direction.
+
+**Circuit breaker: never fired.** Stop share 53% at 60, inside the 42% to 68% band fixed in advance.
+
+**The 10R target was reached once, for the first time live or in backtest:** 17 November, a short,
++10.02R, +GBP 129.99. Without that one trade, PF at 60 would have been 0.63. That is the shape of a
+10R strategy: long runs of -1R and session-close exits, carried or not by a rare tail. One tail in 60
+trades was not enough.
+
+**An interim reading was taken at 47 trades on 3 November** (PF 0.73), against principle 31. It was
+used only to confirm the rule would be followed, and nothing was changed. Noted because it happened.
+
+**What it means:** the live record agrees with the 19 September zero-cost measurement and the
+corrected backtest (PF 1.202 against a 1.25 bar): no edge after costs. **No strategy is running.**
+The trade log is kept as the record; the config stays with `"enabled": false`.
+
 ## Phase 3: crypto funding rates pass the screen and the reversal control (5 October 2026)
 
 **The first result in the project to pass a pre-registered test.** Read what follows as exactly

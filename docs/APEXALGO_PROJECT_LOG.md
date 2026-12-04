@@ -379,7 +379,16 @@ part of the sample is not the validated strategy:
 
 ---
 
-## WHERE THINGS STAND (as of 9 October 2026)
+## WHERE THINGS STAND (as of 4 December 2026)
+
+- **nas-orb stopped at 60 trades (4 December).** PF 0.902 at the decision point, below 1.25, so it was
+  stopped as the rule required, 6 trades late because nothing in the code enforced it. **No strategy
+  is running.** See Phase 27.
+- **Phase 5 data checked, not yet looked at:** Oanda's client position book qualifies under the
+  9 October conditions. Pre-registration drafted, not committed. See `docs/ROADMAP.md`, "Update,
+  4 December 2026".
+
+### As of 9 October 2026
 
 - **Phase 3 is closed.** The funding signal, traded with measured costs, passed on BTCUSDT (PF 1.306,
   176 trades) and closed on ETHUSDT (PF 0.950). BTCUSDT then failed the first pre-registered Step 4
@@ -2409,6 +2418,20 @@ data source, not a footnote.
 
 ---
 
+## PHASE 27 - The live test ends where the research said it would
+*(24 November to 4 December 2026)*
+
+nas-orb reached 60 clean trades on 24 November with PF 0.902, below the 1.25 the rule required, and
+was stopped on 4 December, six trades late, when the dashboard was next checked. The rule was in the
+docs and nowhere in the code. The verdict is taken at trade 60 as written.
+
+The one bright spot is instructive: on 17 November the 10R target was hit for the first time ever,
+live or in backtest, +GBP 129.99 in one trade. Without it, PF at 60 would have been 0.63. A 10R
+strategy lives on rare tails, and 60 trades held exactly one. The live record agrees with the corrected
+backtest and the zero-cost measurement: no edge after costs.
+
+---
+
 ## KEY PRINCIPLES (the things that kept me honest)
 
 1. Small parameter grids are for checking robustness, never for picking winners.
@@ -2525,8 +2548,17 @@ data source, not a footnote.
     fresh count; resetting it would make a pass mean nothing.
 42. **Check that a result could be used before spending weeks testing for it.** A crypto-perp edge
     could not have been traded from the UK at all. Tradeability is the first filter on a data source.
+43. **A stopping rule that only lives in a document will be overrun.** nas-orb's 60-trade rule was
+    written down and agreed, and the strategy still ran six trades past it because nothing counted.
+    The verdict held, but the next live test gets its stop in code, or at least an alert.
 
 ## REMAINING / FUTURE
+
+**As of 4 December 2026, nas-orb is stopped (PF 0.902 at 60) and no strategy is live.** The next
+step is Phase 5, Oanda client positioning: finish the pre-registration's power and minimum-effect
+numbers on synthetic data, commit it, and only then download any positioning value.
+
+*(Superseded 4 December: the paragraph below was written before the 60-trade verdict.)*
 
 **As of 9 October 2026, Phase 3 is closed and the next decision is nas-orb at 60.** Below PF 1.25 at
 60 trades it stops and is archived. No new research phase starts unless a data source turns up that

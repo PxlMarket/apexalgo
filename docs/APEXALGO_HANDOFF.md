@@ -1,7 +1,7 @@
 # ApexAlgo — Handoff
 
 **Paste this as the first message in a new chat, then add your question.**
-Current as of 9 October 2026.
+Current as of 4 December 2026.
 
 ---
 
@@ -187,7 +187,7 @@ impossible against a 5R target). Void, not failed. Do not project from them.
 - **Oanda:** practice, GBP, **V20 SPREAD BETTING** accounts (0.01-unit sizing; the CFD accounts only
   did whole units, which is why the strategies were untradeable at £2,000 — see Bug/Phase history).
   Margin rate 1/30 (3.33%).
-  - `-006` nas-orb NAS100_USD 0.75% risk: **the only one running**
+  - `-006` nas-orb NAS100_USD 0.75% risk: **stopped 4 Dec 2026** at its 60-trade rule (PF 0.902). Nothing is running.
   - `-007` spx-orb SPX500_USD 1.00%: stopped 12 Sep 2026, `"enabled": false`
   - `-008` dow-orb US30_USD 0.25%: stopped 12 Sep 2026, validation void
   - Each funded £2,000. `-001` to `-005` are retired CFD accounts.
@@ -412,11 +412,12 @@ and unmeasured.
 
 ## 7. WHAT'S OUTSTANDING
 
-1. **nas-orb is EXTENDED TO 60 TRADES** (decided 5 Oct at 30: PF 1.0035, net +GBP 0.78, inside the
-   1.00 to 1.25 band; circuit breaker did not fire). **At 60: PF below 1.25 means stop and archive,
-   no further extension.** Circuit breaker stays live: stop share must stay within about 42% to 68%.
-   Bring the dashboard screenshot and a fresh `tradelog_nas-orb.csv`. **Do not read interim numbers**
-   (principle 31). *(This item read "nas-orb reaches 30" until 5 Oct.)*
+1. **nas-orb is STOPPED (4 Dec).** PF 0.902 at 60 trades, below 1.25, so stopped and archived as the
+   rule required. It ran 6 trades past the point because the rule was not in code (principle 43). **Do
+   not restart it.** Next: Phase 5, Oanda client positioning. The data checks are done (`book_probe.py`,
+   `book_timing.py`, see `docs/ROADMAP.md` "Update, 4 December 2026"); the pre-registration is drafted
+   and needs its power and minimum useful effect computed on synthetic data before it is committed.
+   *(This item read "nas-orb is EXTENDED TO 60 TRADES" until 4 Dec.)*
 2. **No new research phase without a qualifying data source** (decided 9 Oct, `docs/ROADMAP.md`,
    "Decision, 9 October 2026"). Phase 3 is closed. A new phase needs a data source that is free, has
    enough history for a training window AND an unseen holdout, is usable on instruments Oanda

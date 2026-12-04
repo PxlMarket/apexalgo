@@ -562,7 +562,9 @@ firewall, so the only way in is Caddy on 443.
 Domain, HTTPS (Caddy), the closed public port, the wallpaper view, the drawdown-consistency fix,
 request timeouts, the manager watchdog, and the Oanda token rotation are all done. What's left:
 
-- **nas-orb: EXTENDED TO 60 TRADES (5 October 2026).** At 30 clean trades PF was 1.0035 (net
+- **nas-orb: STOPPED (4 December 2026).** PF 0.902 at 60 trades, below 1.25, so stopped and archived as
+  pre-registered, 6 trades late. No strategy is running. Detail in `BACKTEST_LOG.md`.
+- **SUPERSEDED 4 December: nas-orb: EXTENDED TO 60 TRADES (5 October 2026).** At 30 clean trades PF was 1.0035 (net
   +GBP 0.78), inside the 1.00 to 1.25 band, so under the rule written on 18 September it gets exactly
   one extension. **At 60: PF below 1.25 means stop and archive, no further extension.** The circuit
   breaker stays active: stop share must stay inside the binomial 95% band around the backtest's 55%,

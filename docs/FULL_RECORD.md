@@ -76,10 +76,10 @@ never actually validated.
 
 ## Status
 
-Live and forward-testing on demo. One strategy running (`nas-orb`). At 30 clean trades its profit
-factor was 1.0035, which under a rule written before those trades happened means exactly one
-extension, to 60, and no more; below 1.25 at 60 it stops. That is not a pass, and the reasoning is
-in "The 30-trade verdict" below. **1,148 hypotheses tested, 0 survivors of the full process**,
+No strategy is running. The last one, `nas-orb`, was stopped on 4 December 2026 at its pre-written
+60-trade rule: profit factor 0.902 against a required 1.25, which matches what the research found
+about it. It had earned one extension at 30 trades with a profit factor of 1.0035; the reasoning is in
+"The 30-trade verdict" below and the 60-trade record is in `docs/BACKTEST_LOG.md`. **1,148 hypotheses tested, 0 survivors of the full process**,
 across four structurally different approaches on price data, one on positioning data, and one on
 crypto funding data, which became the first idea to pass a pre-registered screen and then closed
 when its trading result could not be told apart from luck (see "A first pass, read strictly" and

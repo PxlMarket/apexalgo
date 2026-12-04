@@ -6,7 +6,7 @@ Written 3 October 2026. Dates in the chart are nominal; shift them to whenever w
 
 | phase | outcome |
 |---|---|
-| 0, nas-orb | **extended to 60 trades.** PF 1.0035 at 30, inside the 1.00 to 1.25 band; circuit breaker did not fire |
+| 0, nas-orb | **stopped at 60 trades (4 December).** PF 0.902 at 60, below 1.25; ran 6 trades past the point before it was checked. PF 1.0035 at 30 had earned one extension |
 | 1, external-data plumbing | **complete.** All three controls pass; `features.py`, `tests/test_features.py` |
 | 2, COT positioning | **closed.** No large effect on any instrument; NAS100 nearest at z -2.06 against 2.13 |
 | 3, crypto perpetuals | **closed at Step 4.** Funding passed the screen and the reversal control; as a costed rule BTCUSDT passed (PF 1.306, 176 trades) and ETHUSDT closed (PF 0.950); BTCUSDT then failed the deflated Sharpe check, DSR 0.018 against 0.95. Holdout never downloaded |
@@ -239,4 +239,17 @@ pass; it had 176. Any future idea has to be much stronger or trade far more ofte
 often makes costs bite harder. That is the honest price of every hypothesis already tested. Lowering
 the trial count, or starting a "fresh" count for a new data type, is not an option: the count is
 what makes a pass mean anything.
+
+## Update, 4 December 2026
+
+- **nas-orb stopped under its rule:** PF 0.902 at 60 trades. No strategy is live. Detail in
+  `BACKTEST_LOG.md`, "nas-orb at 60 clean trades".
+- **A candidate data source has been found and checked,** without looking at any of its values:
+  Oanda's own client position book. Free with the existing token; gold, silver and 10 FX pairs
+  (not indices); a snapshot every 20 minutes from about 9 August 2017; the API returns only exact
+  snapshot times, so it cannot hand back a later one; published about 30 seconds after its stamp;
+  about 1.5% of snapshots missing, clustered on outage dates in 2020 and 2021. It meets all three
+  conditions of the 9 October decision. A pre-registration is drafted and not yet committed; its power
+  and minimum useful effect must be computed on synthetic data before it is.
+- **The repository was published,** as a scrubbed copy with its history kept, plus a project website.
 

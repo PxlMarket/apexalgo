@@ -1,0 +1,31 @@
+{
+  "updated": "2026-12-04",
+  "research": {
+    "hypotheses": 1148,
+    "survivors": 0,
+    "funnel_configs": 960,
+    "outside_funnel": 188,
+    "approaches": 6,
+    "bugs": 18,
+    "test_suites": 15
+  },
+  "closest": {
+    "name": "Crypto funding rates, BTCUSDT",
+    "trades": 176,
+    "profit_factor": 1.306,
+    "per_trade_sharpe": 0.1181,
+    "skew": 3.639,
+    "kurtosis": 30.675,
+    "dsr": 0.0179
+  },
+  "live": {
+    "strategy": "NAS100 opening-range breakout",
+    "account": "Oanda demo",
+    "snapshot": "2026-11-03",
+    "trades": 47,
+    "profit_factor": 0.73,
+    "win_rate_pct": 30,
+    "return_pct": -5.40,
+    "rule": "At 60 trades it stops unless profit factor is at least 1.25."
+  }
+}

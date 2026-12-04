@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ApexAlgo: 1,148 trading ideas, none survived</title>
+  <meta name="description" content="An automated trading system and an honest research record: 1,148 hypotheses tested, every bug documented, none survived. Open source.">
+  <meta property="og:title" content="ApexAlgo: 1,148 trading ideas, none survived">
+  <meta property="og:description" content="An honest research record, built by a teenager with an AI coding partner. Every hypothesis counted, every bug documented.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2318212F'/%3E%3Cpath d='M5 12h22' stroke='%23F05463' stroke-width='2.5'/%3E%3Ccircle cx='9' cy='22' r='2.2' fill='%23E6EAF0'/%3E%3Ccircle cx='15' cy='19' r='2.2' fill='%23E6EAF0'/%3E%3Ccircle cx='21' cy='23' r='2.2' fill='%23E6EAF0'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Literata:ital,opsz,wght@0,7..72,300..700;1,7..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="top">
+    <a class="brand" href="#top">ApexAlgo</a>
+    <nav aria-label="Sections">
+      <a href="#story">Story</a>
+      <a href="#bugs">Bugs</a>
+      <a href="#luck">The bar</a>
+      <a href="#numbers">Numbers</a>
+      <a href="#join">Get involved</a>
+    </nav>
+    <a class="star-btn" href="https://github.com/PxlMarket/apexalgo" data-gh-link>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .9l2.2 4.5 4.9.7-3.5 3.5.8 4.9L8 12.2l-4.4 2.3.8-4.9L.9 6.1l4.9-.7z"/></svg>
+      <span>Star</span><span class="star-count" data-stat="stars" aria-label="stars on GitHub"></span>
+    </a>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">1,148 trading ideas.<br>None of them cleared the bar.</h1>
+        <p class="lede">ApexAlgo is an automated trading system and the research behind it. Every idea was
+          tested against rules written before the result, every bug was written up, and every try was
+          counted against the next one. Nothing survived, and all of it is open.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/PxlMarket/apexalgo">Star on GitHub</a>
+          <a class="btn" href="https://github.com/PxlMarket/apexalgo#readme">Read the code</a>
+        </div>
+      </div>
+      <figure class="hero-plot">
+        <canvas id="plot" role="img" aria-label="Scatter plot of 960 tested strategy configurations by profit factor. Almost all sit below the profit factor 1.25 gate; the five above it had only seven trades each."></canvas>
+        <div class="plot-tip" id="plot-tip" hidden></div>
+        <figcaption>Each dot is one of the 960 configurations the validation funnel tested between
+          13 and 19 September 2026, by profit factor. The red line is the first gate, 1.25. Hollow dots
+          had too few trades to judge, including all five above the line, with seven trades each. Another 188 ideas were tested
+          outside the funnel and counted, but have no single number to plot.</figcaption>
+      </figure>
+    </section>
+
+    <section class="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title">What this is</h2>
+      <div class="intro-body">
+        <p>I'm Charlie Rouse. I'm a teenager, and over six months I built a trading system that runs on
+          its own: Python on a Linux server, trading Oanda demo accounts, reporting to a web dashboard.
+          I built it with an AI model as my coding partner. It wrote most of the code. I set the rules,
+          ran the system, and made the calls.</p>
+        <p>The trading turned out to be the easy part. The hard part was finding out whether any of it
+          worked, without fooling myself. So the project became a record of that: what was tried,
+          what broke, and why each idea was closed.</p>
+        <p class="warning"><strong>Nothing here makes money.</strong> No strategy has a validated edge.
+          It trades demo accounts only, and none of this is financial advice.</p>
+      </div>
+    </section>
+
+    <section class="story" id="story" aria-labelledby="story-title">
+      <h2 id="story-title">How it went</h2>
+      <ol class="timeline" id="timeline">
+        <li><time>June 2026</time><h3>A gold bot, and learning what a backtest hides</h3>
+          <p>The first bot traded gold. Four batches of strategy tests followed, and the first live
+            opening-range breakout bots went out on 12 June.</p><p class="verdict">Live on demo</p></li>
+        <li><time>Late June</time><h3>The live bugs</h3>
+          <p>Missed exits, orders the broker rejected, positions the bot thought were closed. Most of
+            the early work was making the live system do what the backtest assumed.</p><p class="verdict">Fixed, one at a time</p></li>
+        <li><time>July</time><h3>One strategy per account, a dashboard, HTTPS</h3>
+          <p>Rebuilt so each strategy runs on its own sub-account with its own balance and risk, under
+            a manager that watches a folder of configs. Added the control dashboard behind HTTPS.</p><p class="verdict">Still the live architecture</p></li>
+        <li><time>August</time><h3>Reading the real numbers</h3>
+          <p>Live results were compared trade by trade with the backtest. Position sizing was wrong,
+            the backtest had no margin model, and the average win was smaller live than tested.</p><p class="verdict">Each gap traced to a cause</p></li>
+        <li><time>11 to 12 September</time><h3>The engine was wrong</h3>
+          <p>The backtest engine had been filling trades on the wrong side of their own stops since
+            before any strategy was picked. Fixed, all three live strategies fell below the bar.</p><p class="verdict">Two of three stopped the same day</p></li>
+        <li><time>13 September</time><h3>The first honest campaign</h3>
+          <p>An automated funnel tested 960 configurations with cheap checks first, walk-forward,
+            bootstrap and a deflated Sharpe ratio across the whole batch.</p><p class="verdict">0 survivors</p></li>
+        <li><time>19 to 20 September</time><h3>Four more directions, all empty</h3>
+          <p>Supply and demand zones, cross-sectional momentum, regime switching. Each null had to be
+            proven able to find something before its silence counted.</p><p class="verdict">Closed</p></li>
+        <li><time>3 to 5 October</time><h3>Information outside the chart</h3>
+          <p>Built a way to use outside data without leaking the future, then tested what big
+            speculators hold in futures markets. Nearest miss: z of 2.06 against a bar of 2.13.</p><p class="verdict">Closed as pre-registered</p></li>
+        <li><time>5 to 9 October</time><h3>The first idea to pass a screen</h3>
+          <p>Crypto funding rates passed their screen and a reversal check, then made a profit factor of
+            1.31 on Bitcoin with real costs. Against every try before it, the result was luck.</p><p class="verdict">Deflated Sharpe 0.018, closed</p></li>
+        <li><time>November to now</time><h3>Next: what Oanda's own clients hold</h3>
+          <p>Oanda publishes where its clients are positioned, every 20 minutes back to 2017. The data
+            checks out; the pre-registration is being written before any of it is looked at.</p><p class="verdict">In progress</p></li>
+      </ol>
+    </section>
+
+    <section class="bugs" id="bugs" aria-labelledby="bugs-title">
+      <h2 id="bugs-title">The bugs that lied</h2>
+      <p class="section-lede">Eighteen bugs, several in my own validation engine. These six changed a
+        number that mattered. Not all of them made results look better.</p>
+      <div class="bug-list">
+        <article class="bug" data-before="1.534" data-after="1.096" data-max="1.6">
+          <h3>Fills on the wrong side of the stop</h3>
+          <p>The engine took entries the broker would have refused, and they were the most profitable trades.</p>
+          <div class="bars"><div class="bar-row"><span>As tested</span><i class="b-before"></i><b>PF 1.534</b></div>
+            <div class="bar-row"><span>Corrected</span><i class="b-after"></i><b>PF 1.096</b></div></div>
+        </article>
+        <article class="bug" data-before="1.096" data-after="1.202" data-max="1.6">
+          <h3>A target anchored to the wrong price</h3>
+          <p>A "10R" target ranged from 0.07R to 63R. This one was hiding profit, not adding it.</p>
+          <div class="bars"><div class="bar-row"><span>As tested</span><i class="b-before"></i><b>PF 1.096</b></div>
+            <div class="bar-row"><span>Corrected</span><i class="b-after"></i><b>PF 1.202</b></div></div>
+        </article>
+        <article class="bug" data-before="1.51" data-after="1.13" data-max="1.6">
+          <h3>A filter only the live bot had</h3>
+          <p>A minimum-stop rule existed live but never in the backtest. Tested properly, it halved the average win.</p>
+          <div class="bars"><div class="bar-row"><span>Without it</span><i class="b-before"></i><b>PF 1.51</b></div>
+            <div class="bar-row"><span>With it</span><i class="b-after"></i><b>PF 1.13</b></div></div>
+        </article>
+        <article class="bug" data-before="1.0" data-after="0.8296" data-max="1.0">
+          <h3>Correlated trades counted as independent</h3>
+          <p>Trades on the same day move together. Counted as separate evidence, a failing result passed.</p>
+          <div class="bars"><div class="bar-row"><span>As tested</span><i class="b-before"></i><b>DSR 1.000</b></div>
+            <div class="bar-row"><span>Corrected</span><i class="b-after"></i><b>DSR 0.830</b></div></div>
+        </article>
+        <article class="bug" data-before="2.231" data-after="2.233" data-max="2.4">
+          <h3>A leak that looks exactly like an edge</h3>
+          <p>Data stamped one period early, planted on purpose. Profit factor could not tell it from a real effect.</p>
+          <div class="bars"><div class="bar-row"><span>Planted leak</span><i class="b-before"></i><b>PF 2.231</b></div>
+            <div class="bar-row"><span>Real edge</span><i class="b-after"></i><b>PF 2.233</b></div></div>
+        </article>
+        <article class="bug" data-before="46" data-after="7" data-max="50">
+          <h3>One cost figure for a whole decade</h3>
+          <p>Four points of slippage, applied everywhere. As a share of what each trade risked:</p>
+          <div class="bars"><div class="bar-row"><span>2012</span><i class="b-before"></i><b>46%</b></div>
+            <div class="bar-row"><span>2021</span><i class="b-after"></i><b>7%</b></div></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="luck" id="luck" aria-labelledby="luck-title">
+      <h2 id="luck-title">Why the bar keeps rising</h2>
+      <div class="luck-grid">
+        <div class="luck-copy">
+          <p>Try enough ideas and one will look good by chance. The deflated Sharpe ratio asks how good
+            the best of N random tries would look, and only counts a result that beats it.</p>
+          <p>Every idea tested here counts, so each one raises the bar for the next. Move the sliders
+            to see what the funding result was up against.</p>
+          <div class="controls">
+            <label for="trials">Ideas tested <output id="trials-out">1,148</output></label>
+            <input id="trials" type="range" min="0" max="1000" value="0">
+            <label for="trades">Trades in the result <output id="trades-out">176</output></label>
+            <input id="trades" type="range" min="0" max="1000" value="0">
+          </div>
+          <dl class="luck-read" aria-live="polite">
+            <div><dt>Funding's Sharpe per trade</dt><dd>0.118</dd></div>
+            <div><dt>Best expected from luck</dt><dd id="bar-out"></dd></div>
+            <div><dt>Deflated Sharpe (needs above 0.95)</dt><dd id="dsr-out"></dd></div>
+          </dl>
+          <p class="luck-verdict" id="verdict-out"></p>
+        </div>
+        <figure class="luck-chart">
+          <svg id="luck-svg" viewBox="0 0 600 380" role="img" aria-label="Chart of the luck bar rising with the number of ideas tested, against funding's Sharpe of 0.118."></svg>
+        </figure>
+      </div>
+    </section>
+
+    <section class="numbers" id="numbers" aria-labelledby="numbers-title">
+      <h2 id="numbers-title">The numbers</h2>
+      <div class="panel">
+        <div class="col">
+          <h3>On GitHub, live</h3>
+          <dl>
+            <div><dt>Stars</dt><dd data-stat="stars">...</dd></div>
+            <div><dt>Forks</dt><dd data-stat="forks">...</dd></div>
+            <div><dt>Watching</dt><dd data-stat="watchers">...</dd></div>
+            <div><dt>Open issues</dt><dd data-stat="issues">...</dd></div>
+            <div><dt>Commits</dt><dd data-stat="commits">...</dd></div>
+            <div><dt>Tests on GitHub</dt><dd data-stat="tests">...</dd></div>
+            <div><dt>Last change</dt><dd data-stat="pushed">...</dd></div>
+          </dl>
+        </div>
+        <div class="col">
+          <h3>Research</h3>
+          <dl>
+            <div><dt>Ideas tested</dt><dd data-r="hypotheses"></dd></div>
+            <div><dt>Survivors</dt><dd data-r="survivors"></dd></div>
+            <div><dt>Approaches</dt><dd data-r="approaches"></dd></div>
+            <div><dt>Bugs found</dt><dd data-r="bugs"></dd></div>
+            <div><dt>Closest call</dt><dd>DSR <span data-c="dsr"></span></dd></div>
+          </dl>
+        </div>
+        <div class="col">
+          <h3>Live, on a demo account</h3>
+          <dl>
+            <div><dt>Strategy</dt><dd data-l="strategy"></dd></div>
+            <div><dt>Trades</dt><dd data-l="trades"></dd></div>
+            <div><dt>Profit factor</dt><dd data-l="profit_factor"></dd></div>
+            <div><dt>Win rate</dt><dd data-l="win_rate_pct"></dd></div>
+            <div><dt>Return</dt><dd data-l="return_pct"></dd></div>
+          </dl>
+          <p class="note" data-l="note"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="join" id="join" aria-labelledby="join-title">
+      <h2 id="join-title">Get involved</h2>
+      <div class="routes">
+        <div class="route">
+          <h3>Find a flaw in the method</h3>
+          <p>A leak I missed, a statistic used wrong, a test that would pass something it shouldn't.
+            This is the most useful thing anyone can send.</p>
+          <a href="https://github.com/PxlMarket/apexalgo/issues/new/choose">Open an issue</a>
+        </div>
+        <div class="route">
+          <h3>Share an idea or ask a question</h3>
+          <p>Ideas for what to test next, questions about how something works, or your own results
+            using the tools.</p>
+          <a href="https://github.com/PxlMarket/apexalgo/discussions">Join the discussion</a>
+        </div>
+        <div class="route">
+          <h3>Run the tests yourself</h3>
+          <p>Fifteen suites on synthetic data. No API key, no download, about two minutes.</p>
+          <div class="code">
+            <pre id="cmd"><code>git clone https://github.com/PxlMarket/apexalgo.git
+cd apexalgo
+pip install -r apexalgo_research/requirements.txt
+python apexalgo_research/run_tests.py</code></pre>
+            <button type="button" id="copy">Copy</button>
+          </div>
+        </div>
+      </div>
+      <p class="share">If this was worth your time, a star on GitHub or sharing it with someone who
+        builds trading systems helps more than you'd think.
+        <a href="https://github.com/PxlMarket/apexalgo">Star the repo</a>
+        <button type="button" class="link-btn" id="share">Share this page</button></p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Built by Charlie Rouse, with Claude as coding partner. MIT licence.</p>
+    <p>Nothing here is financial advice. No strategy on this page makes money, and everything
+      shown trades demo accounts only.</p>
+  </footer>
+
+  <script src="js/luck.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

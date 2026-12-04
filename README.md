@@ -2,6 +2,8 @@
 
 ![tests](https://github.com/PxlMarket/apexalgo/actions/workflows/tests.yml/badge.svg)
 
+**Website:** [pxlmarket.github.io/apexalgo](https://pxlmarket.github.io/apexalgo/), the short version with an interactive look at the results.
+
 **I tested 1,148 trading strategy hypotheses as honestly as I could. None of them survived.**
 
 This is an automated trading system and the research process behind it, built by me, Charlie Rouse,
@@ -104,6 +106,7 @@ project rather than from memory.
 
 ## Feedback and contributions
 
+Ideas and questions go in [Discussions](https://github.com/PxlMarket/apexalgo/discussions).
 Issues and pull requests are welcome, especially from anyone who can find a flaw in the research
 methods: a leak I missed, a statistic used wrongly, a test that would pass something it shouldn't.
 That is more useful to me than a new strategy idea.
